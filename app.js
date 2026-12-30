@@ -102,7 +102,7 @@ async function envoyerOrdre() {
 
 const [CLASSEMENT, A_VOIR, DECOUVRIR, AMIS, ENSEMBLE] = ["Classement", "À voir", "À découvrir", "Amis", "Regarder avec"];
 const VUES = { [CLASSEMENT]: "classement", [A_VOIR]: "avoir", [DECOUVRIR]: "decouvrir", [AMIS]: "amis", [ENSEMBLE]: "ensemble" }; // nom dans style.css et icône
-const [FICHE, AVIS, ENVIES, PROPOSEE, AMI, RECHERCHER] = ["fiche", "avis", "envies", "proposee", "ami", "rechercher"];
+const [FICHE, AVIS, ENVIES, PROPOSEE, AMI, RECHERCHER, PROFIL] = ["fiche", "avis", "envies", "proposee", "ami", "rechercher", "profil"];
 const ici = { vue: CLASSEMENT, type: TYPES[0], ecran: null, id: null, proposee: null, ami: null }; // ami : membre dont la page est ouverte
 const calme = matchMedia("(prefers-reduced-motion:reduce)");
 function aller(vers) {
@@ -178,6 +178,7 @@ function afficher() {
   else if (ecran === PROPOSEE) $("volet").replaceChildren(...vueProposee());
   else if (ecran === RECHERCHER) afficherRecherche();
   else if (ecran === AMI) $("volet").replaceChildren(...vueAmi());
+  else if (ecran === PROFIL) $("volet").replaceChildren(...vueProfil());
   else if (vue === AMIS) $("volet").replaceChildren(...vueAmis());
   else if (vue === A_VOIR) $("volet").replaceChildren(...vueAVoir());
   else if (vue === ENSEMBLE) {
@@ -191,6 +192,7 @@ function afficher() {
     projeter(c, el("h2", {}, c.titre), el("p", {}, generique(c)));
   }
   else if (ecran === AMI) projeterAmi();
+  else if (ecran === PROFIL) projeterProfil();
   else if ([ENVIES, RECHERCHER].includes(ecran) || (!ecran && [AMIS, ENSEMBLE].includes(vue))) eclairer(null);
   else if (vue === A_VOIR && !o) enSalle ? projeterOeuvre(enSalle) : projeter({});
   else projeterOeuvre(o ?? oeuvres.get(classes(type)[0]?.oeuvre));
@@ -342,7 +344,7 @@ function poserPlateformes() {
     li.querySelector(".vignette").replaceWith(vignette(o));
     li.querySelector("small").textContent = sousTitre(o);
   }
-  if ([FICHE, ENVIES].includes(ici.ecran) || (ici.vue === A_VOIR && !ici.ecran && !$("volet").contains(document.activeElement?.closest("select")))) afficher();
+  if ([FICHE, ENVIES, PROFIL].includes(ici.ecran) || (ici.vue === A_VOIR && !ici.ecran && !$("volet").contains(document.activeElement?.closest("select")))) afficher();
   else if (ici.vue === CLASSEMENT && !$("toile").dataset.image) projeterOeuvre(oeuvres.get(ici.id ?? classes(ici.type)[0]?.oeuvre));
 }
 const texteSuite = (o) => o.suite_etat && (o.suite_texte || (o.suite_etat === "attente" ? "Suite attendue" : "Terminé"));
@@ -1516,6 +1518,82 @@ function historiqueAmi(d) {
   };
   return el("div", { className: "journal" }, ...[...jours].sort(([a], [b]) => b.localeCompare(a)).map(([jour, j]) => el("section", {}, el("h3", {}, nomJour(jour)),
     el("ul", {}, ...[...j.values()].sort((a, b) => b.quand.localeCompare(a.quand)).map(({ o, episodes }) => el("li", {}, vignette(o), titreSimple(o, episodes.length ? resumerVus(episodes) : "Ajouté à sa liste")))))));
+}
+
+// --- Profil : mes chiffres, calculés ici d'après mes titres et mes épisodes cochés ---
+
+$("qui").after(el("button", { className: "fort", onclick: () => {
+  $("compte").open = false;
+  aller({ ecran: PROFIL });
+} }, "Ton profil"));
+/** Compte les noms d'une liste : [[nom, nombre], …], du plus fréquent au moins fréquent. */
+function compter(noms) {
+  const n = new Map();
+  for (const nom of noms) n.set(nom, (n.get(nom) ?? 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1]);
+}
+const pluriel = (n, nom) => `${n.toLocaleString("fr-FR")} ${nom}${n > 1 ? "s" : ""}`;
+function dureeTotale(minutes) {
+  const h = Math.round(minutes / 60), j = Math.floor(h / 24);
+  return minutes < 60 ? `${minutes} min` : j < 2 ? `${h} h` : `${j} jours${h % 24 ? ` et ${h % 24} h` : ""}`;
+}
+function statistiques() {
+  const titres = [...avis.keys()].map((id) => oeuvres.get(id));
+  const fiches = titres.map((o) => fiche(o.id));
+  const enFilm = (o) => plateformes.get(o.id)?.genre === "movie";
+  const nbVus = (id) => [...(vus.get(id)?.saisons.values() ?? [])].reduce((n, s) => n + s.size, 0);
+  const suivies = [...vus.keys()].filter(nbVus);
+  // Personnes présentes dans au moins deux titres, avec ces titres.
+  const equipe = (acteur) => {
+    const gens = new Map();
+    titres.forEach((o, i) => {
+      for (const p of fiches[i].personnes ?? []) {
+        if (p.role === "studio" || (p.role === "acteur") !== acteur) continue;
+        if (!gens.has(p.id)) gens.set(p.id, { ...p, titres: new Set() });
+        gens.get(p.id).titres.add(o.titre);
+      }
+    });
+    return [...gens.values()].filter((p) => p.titres.size > 1).sort((a, b) => b.titres.size - a.titres.size).slice(0, 10);
+  };
+  return {
+    titres, suivies,
+    films: titres.filter(enFilm).reduce((n, o) => n + (fiche(o.id).longueur || 0), 0),
+    series: suivies.reduce((n, id) => n + nbVus(id) * (fiche(id).minutes ?? 0), 0),
+    episodes: suivies.reduce((n, id) => n + nbVus(id), 0),
+    sansEpisode: titres.filter((o) => plateformes.get(o.id)?.genre === "tv" && !nbVus(o.id)).length,
+    genres: compter(fiches.flatMap((f) => f.genres ?? [])).slice(0, 6),
+    decennies: compter(fiches.filter((f) => f.annee).map((f) => `Années ${f.annee.slice(0, 3)}0`)).sort((a, b) => b[0].localeCompare(a[0])),
+    forts: compter([...avis.values()].flatMap((a) => a.forts)).slice(0, 5),
+    faibles: compter([...avis.values()].flatMap((a) => a.faibles).filter((x) => x !== "Rien"))[0],
+    auteurs: equipe(false), acteurs: equipe(true),
+  };
+}
+const mesPremiers = () => TYPES.map((t) => oeuvres.get(classes(t)[0]?.oeuvre)).filter(Boolean);
+function projeterProfil() {
+  projeter(mesPremiers()[0] ? fiche(mesPremiers()[0].id) : {}, el("h2", {}, $("qui").textContent), el("p", {}, avis.size ? `${pluriel(avis.size, "titre")} vu${avis.size > 1 ? "s" : ""}` : ""));
+}
+function vueProfil() {
+  if (!avis.size) return [el("p", {}, "Tes chiffres s'afficheront ici dès que tu auras ajouté des titres."), el("div", { className: "choix" }, el("button", { className: "fort", onclick: ouvrirRecherche }, "Ajouter un titre"))];
+  const s = statistiques();
+  const partie = (titre, ...contenu) => el("section", {}, el("h3", {}, titre), ...contenu);
+  const barres = (lignes) => el("ul", { className: "barres" }, ...lignes.map(([nom, n]) => {
+    const barre = el("i", { "aria-hidden": "true" });
+    barre.style.width = `${(100 * n) / Math.max(...lignes.map((l) => l[1]))}%`;
+    return el("li", {}, el("span", {}, nom), el("span", {}, barre), el("b", {}, n));
+  }));
+  const gens = (liste, nom) => liste.length ? [partie(nom, el("ul", { className: "personnes", tabIndex: 0, "aria-label": nom }, ...liste.map((p) => el("li", { title: [...p.titres].join(", ") },
+    p.photo ? photo(p.photo, 185) : el("span", { className: "sans-image", "aria-hidden": "true" }, p.nom[0]), el("strong", {}, p.nom), el("small", {}, pluriel(p.titres.size, "titre"))))))] : [];
+  return [
+    ...(s.films + s.series ? [el("div", { className: "temps" }, el("p", {}, el("strong", {}, dureeTotale(s.films + s.series)), " devant l'écran, environ"),
+      el("p", { className: "petit" }, [s.films && `Films : ${dureeTotale(s.films)}`, s.series && `Épisodes : ${dureeTotale(s.series)}`].filter(Boolean).join(". ") + "."),
+      ...(s.sansEpisode ? [el("p", { className: "petit" }, `Sans compter ${s.sansEpisode > 1 ? `${s.sansEpisode} séries dont tu n'as pas coché les épisodes. ` : "une série dont tu n'as pas coché les épisodes. "}`, el("button", { className: "lien", onclick: () => aller({ vue: A_VOIR }) }, "Les cocher"))] : []))] : []),
+    el("dl", { className: "comptes" }, ...[...TYPES.map((t) => [t, mesAvis(t).length]), ["Épisodes", s.episodes]].filter(([, n]) => n).map(([nom, n]) => el("div", {}, el("dt", {}, nom), el("dd", {}, n.toLocaleString("fr-FR"))))),
+    ...(mesPremiers().length ? [partie("Tes numéros 1", el("div", { className: "numeros" }, ...mesPremiers().map((o) => survolerAffiche(el("button", { onclick: () => aller({ ecran: FICHE, id: o.id }) }, photo(fiche(o.id).affiche, 185), el("small", {}, o.titre)), o.titre, () => fiche(o.id)))))] : []),
+    ...(s.genres.length ? [partie("Tes genres", barres(s.genres))] : []),
+    ...gens(s.auteurs, "Derrière la caméra"), ...gens(s.acteurs, "Tes acteurs et actrices"),
+    ...(s.decennies.length > 1 ? [partie("Tes époques", barres(s.decennies))] : []),
+    ...(s.forts.length ? [partie("Ce qui te plaît", barres(s.forts), ...(s.faibles ? [el("p", { className: "petit" }, `Ce qui te gêne le plus : ${s.faibles[0].toLowerCase()}.`)] : []))] : []),
+  ];
 }
 
 // --- Recherche : tous les films et séries de TMDB, avec leur affiche ---

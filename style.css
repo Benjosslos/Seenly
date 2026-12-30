@@ -249,6 +249,22 @@ time b{display:block;font:400 2.3rem/1 var(--titre);color:var(--toile)}
 .numeros{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem;margin-top:.6rem}
 .numeros :is(img,.sans-image){display:block;width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:.35rem;background:#ffffff14}
 .numeros small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:.3rem;font-size:.82rem}
+.numeros button{min-width:0;padding:0;background:none;text-align:left;line-height:1.2}
+.numeros button small{display:block}
+
+/* Profil */
+.temps p{margin:0}
+.temps strong{display:block;font:400 clamp(3.4rem,15vw,4.8rem)/.95 var(--titre);color:var(--ampoule)}
+.temps .petit{margin-top:.5rem}
+.comptes{display:grid;grid-template-columns:repeat(auto-fit,minmax(5.4rem,1fr));gap:1.1rem .6rem;margin:0}
+.comptes div{display:flex;flex-direction:column-reverse;justify-content:flex-end}
+.comptes dd{margin:0;font:400 2.6rem/1 var(--titre)}
+.comptes dt{font-size:.88rem;line-height:1.2;color:var(--brume)}
+.barres{display:grid;gap:.7rem}
+.barres+.petit{margin-top:.9rem}
+.barres li{display:grid;grid-template-columns:minmax(0,9.5rem) minmax(0,1fr) 2rem;gap:.8rem;align-items:center;line-height:1.2}
+.barres i{display:block;height:.6rem;border-radius:0 4px 4px 0;background:var(--ampoule)}
+.barres b{text-align:right;font-variant-numeric:tabular-nums}
 .lien{min-height:0;padding:0;background:none;font-weight:inherit;text-decoration:underline;text-underline-offset:.2em}
 .parties{display:grid;grid-template-columns:repeat(3,1fr);gap:.4rem}
 .parties button{padding-inline:.3rem}
