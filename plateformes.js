@@ -6,7 +6,7 @@ const env = (nom) => (globalThis.Deno ? Deno.env.get(nom) : process.env[nom]);
 const GENRES = { Films: ["movie"], Séries: ["tv"], Animés: ["tv", "movie"], "Dessins animés": ["movie", "tv"] };
 const JOUR = 24 * 3600 * 1000;
 const SEMAINE = 7 * JOUR;
-const VERSION = 2; // à augmenter quand decrire() change : les fiches déjà en base sont refaites. Même numéro dans app.js.
+const VERSION = 3; // à augmenter quand decrire() change : les fiches déjà en base sont refaites. Même numéro dans app.js.
 const VARIANTE = / ((standard )?with ads|amazon channel|apple tv channel)$/i;
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
 const nomCourt = (nom) => nom.trim().replace(/^(Animation|Anime) Digital Network/, "ADN").replace(/^Paramount Plus/, "Paramount+");
@@ -98,8 +98,8 @@ export function decrire(f) {
     genres: nomsGenres(f).slice(0, 3), auteur: auteur?.name ?? "", longueur,
     duree: !longueur ? "" : f.runtime ? `${Math.floor(longueur / 60)} h ${String(longueur % 60).padStart(2, "0")}` : `${longueur} saison${longueur > 1 ? "s" : ""}`,
     personnes: [
-      ...(auteur ? [{ id: auteur.id, nom: auteur.name, role: f.created_by?.length ? "création" : "réalisation" }] : []),
-      ...(anime ? f.production_companies.slice(0, 2).map((c) => ({ id: c.id, nom: c.name, role: "studio" })) : f.credits.cast.slice(0, 5).map((c) => ({ id: c.id, nom: c.name, role: "acteur" }))),
+      ...(auteur ? [{ id: auteur.id, nom: auteur.name, photo: auteur.profile_path ?? null, role: f.created_by?.length ? "création" : "réalisation" }] : []),
+      ...(anime ? f.production_companies.slice(0, 2).map((c) => ({ id: c.id, nom: c.name, role: "studio" })) : f.credits.cast.slice(0, 10).map((c) => ({ id: c.id, nom: c.name, photo: c.profile_path ?? null, role: "acteur", personnage: c.character ?? "" }))),
     ],
     bande: bandesDe(f)[0] ?? null,
     ...(f.seasons ? suivreSerie(f) : { prochain: sortie > aujourdhui() ? { date: sortie, nom: f.title } : null }),
@@ -148,6 +148,24 @@ async function lireSaison(cle) {
   const [serie, saison] = cle.split("/");
   const { name, episodes } = await tmdb(`tv/${serie}/season/${saison}`);
   return { nom: name, episodes: episodes.map((e) => ({ n: e.episode_number, nom: e.name, date: e.air_date, minutes: e.runtime, image: e.still_path, resume: e.overview })) };
+}
+
+/** Films et séries dont le nom ressemble à `texte`, chacun rangé dans sa catégorie. Ceux qui ont une affiche d'abord. */
+async function rechercher(texte) {
+  const { results } = await tmdb("search/multi", { query: texte });
+  return results
+    .filter((r) => r.media_type === "movie" || r.media_type === "tv")
+    .map((r) => ({
+      tmdb: `${r.media_type}/${r.id}`, type: Object.keys(MEME_TYPE).find((t) => MEME_TYPE[t]({ genre_ids: [], ...r })), titre: r.title ?? r.name,
+      annee: (r.release_date ?? r.first_air_date ?? "").slice(0, 4), affiche: r.poster_path ?? null, fond: r.backdrop_path ?? null, resume: r.overview ?? "",
+    }))
+    .sort((a, b) => !a.affiche - !b.affiche);
+}
+/** Fiche complète d'un titre qui n'est pas forcément dans le catalogue. `cle` : « movie/27205 ». */
+async function ficheSeule(cle) {
+  const [genre, id] = cle.split("/");
+  const { offres, fiche } = await lireOffres(genre, id);
+  return { ...fiche, ...resumer(offres), logos: logosDe(offres) };
 }
 
 // --- Conseils, d'après le classement seul : titres proches des préférés, mêmes réalisateurs, genres aimés, bien notés par le public ---
@@ -308,6 +326,7 @@ const CORS = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-retry-count, traceparent, tracestate, baggage",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+const CLE = /^(movie|tv)\/\d{1,9}$/;
 const repondre = (corps, status = 200) => Response.json(corps, { status, headers: CORS });
 
 /** Lit la base au nom de l'appelant : elle refuse d'elle-même quelqu'un qui n'est pas membre. */
@@ -317,19 +336,23 @@ const lireBase = (demande, chemin) =>
   });
 
 /**
- * { oeuvres: [numéros] } : met à jour les lignes périmées, et les renvoie.
+ * { oeuvres: [numéros] } : met à jour les lignes périmées, et les renvoie. Avec { numeros: { 12: "movie/27205" } } : le titre exact choisi dans la recherche.
+ * { recherche: "dune" } : renvoie les titres trouvés. { fiche: "movie/27205" } : renvoie la fiche d'un titre.
  * { saisons: ["1396/2"] } : renvoie les épisodes de ces saisons, dans le même ordre ; null si l'une d'elles manque.
  * { conseils: "Films", sauf: ["movie/27205"] } : renvoie les conseils du membre dans cette catégorie.
  * Avec en plus { avec: [membres] } : titres à regarder ensemble.
  */
 export async function servir(demande) {
   if (demande.method === "OPTIONS") return repondre({});
-  const { oeuvres, saisons, conseils, sauf = [], avec = [] } = (await demande.json().catch(() => null)) ?? {};
-  const saufValable = Array.isArray(sauf) && sauf.length <= 1000 && sauf.every((s) => /^(movie|tv)\/\d{1,9}$/.test(s));
+  const { oeuvres, numeros = {}, saisons, recherche, fiche, conseils, sauf = [], avec = [] } = (await demande.json().catch(() => null)) ?? {};
+  const saufValable = Array.isArray(sauf) && sauf.length <= 1000 && sauf.every((s) => CLE.test(s));
   const avecValable = Array.isArray(avec) && avec.length <= 6 && avec.every((m) => /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/.test(m));
   if (Object.hasOwn(GENRES, conseils ?? "") && saufValable && avecValable) return servirConseils(demande, conseils, sauf, avec);
   if (Array.isArray(saisons) && saisons.length && saisons.length <= 20 && saisons.every((s) => /^\d{1,9}\/\d{1,4}$/.test(s))) return servirSaisons(demande, saisons);
-  if (!Array.isArray(oeuvres) || !oeuvres.length || oeuvres.length > 15 || !oeuvres.every(Number.isSafeInteger)) return repondre({ erreur: "Demande non valable" }, 400);
+  if (typeof recherche === "string" && recherche.trim().length > 1 && recherche.length <= 120) return servirMembre(demande, () => rechercher(recherche.trim()));
+  if (typeof fiche === "string" && CLE.test(fiche)) return servirMembre(demande, () => ficheSeule(fiche));
+  const numerosValables = numeros && typeof numeros === "object" && Object.values(numeros).every((n) => typeof n === "string" && CLE.test(n));
+  if (!Array.isArray(oeuvres) || !oeuvres.length || oeuvres.length > 15 || !oeuvres.every(Number.isSafeInteger) || !numerosValables) return repondre({ erreur: "Demande non valable" }, 400);
 
   const lecture = await lireBase(demande, `oeuvres?select=id,type,titre,plateformes(genre,tmdb,maj,v:fiche->v,prochain:fiche->prochain->>date)&id=in.(${oeuvres})`);
   if (!lecture.ok) return repondre({ erreur: "Accès refusé" }, 401);
@@ -338,7 +361,10 @@ export async function servir(demande) {
     const bientot = Date.parse(p?.prochain) < Date.now() + SEMAINE; // une sortie approche ou vient d'avoir lieu : relire chaque jour
     return !(Date.parse(p?.maj) > Date.now() - (bientot ? JOUR : SEMAINE)) || (p.tmdb && p.v !== VERSION);
   });
-  const essais = await Promise.allSettled(perimees.map(regarder));
+  const essais = await Promise.allSettled(perimees.map((o) => {
+    const [genre, id] = Object.hasOwn(numeros, o.id) && !o.plateformes?.tmdb ? numeros[o.id].split("/") : [];
+    return regarder(id ? { ...o, plateformes: { genre, tmdb: +id } } : o);
+  }));
   const lignes = essais.filter((e) => e.status === "fulfilled").map((e) => e.value);
   const rates = essais.filter((e) => e.status === "rejected").map((e) => e.reason);
   for (const e of rates) console.error(e.message);
@@ -355,6 +381,17 @@ export async function servir(demande) {
     return repondre({ erreur: "Écriture refusée" }, 500);
   }
   return repondre(lignes);
+}
+
+/** Réservé aux membres : la base refuse les autres. */
+async function servirMembre(demande, action) {
+  if (!(await lireBase(demande, "membres?select=id&limit=1")).ok) return repondre({ erreur: "Accès refusé" }, 401);
+  try {
+    return repondre(await action());
+  } catch (e) {
+    console.error(e.message);
+    return repondre({ erreur: "TMDB ne répond pas" }, 502);
+  }
 }
 
 async function servirSaisons(demande, saisons) {

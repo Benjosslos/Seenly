@@ -102,7 +102,7 @@ async function envoyerOrdre() {
 
 const [CLASSEMENT, A_VOIR, DECOUVRIR, AMIS, ENSEMBLE] = ["Classement", "À voir", "À découvrir", "Amis", "Regarder avec"];
 const VUES = { [CLASSEMENT]: "classement", [A_VOIR]: "avoir", [DECOUVRIR]: "decouvrir", [AMIS]: "amis", [ENSEMBLE]: "ensemble" }; // nom dans style.css et icône
-const [FICHE, AVIS, ENVIES, PROPOSEE, AMI] = ["fiche", "avis", "envies", "proposee", "ami"];
+const [FICHE, AVIS, ENVIES, PROPOSEE, AMI, RECHERCHER] = ["fiche", "avis", "envies", "proposee", "ami", "rechercher"];
 const ici = { vue: CLASSEMENT, type: TYPES[0], ecran: null, id: null, proposee: null, ami: null }; // ami : membre dont la page est ouverte
 const calme = matchMedia("(prefers-reduced-motion:reduce)");
 function aller(vers) {
@@ -116,6 +116,7 @@ addEventListener("popstate", ({ state }) => {
   if (!moi || !state) return;
   const { y = 0, ...etat } = state;
   Object.assign(ici, etat);
+  if ($("bande").open) $("bande").close();
   if (ici.id && !oeuvres.has(ici.id)) ici.ecran = null; // titre retiré entre-temps
   montrer(y);
 });
@@ -126,6 +127,7 @@ function montrer(y, direct = false) {
   }
   if (ici.vue === A_VOIR && !ici.ecran) ordre = [];
   if (ici.vue === DECOUVRIR && !ici.ecran) chargerConseils(ici.type);
+  if (ici.ecran === PROPOSEE) completerProposee(ici.proposee);
   if (ici.ecran === AMI) chargerAmi(ici.ami);
   if (ici.ecran === AMI || ([AMIS, ENSEMBLE].includes(ici.vue) && !ici.ecran)) chargerMembres();
   const peindre = () => {
@@ -133,7 +135,7 @@ function montrer(y, direct = false) {
     scrollTo(0, y);
     document.querySelector("#appli main").focus({ preventScroll: true });
   };
-  if (direct || !document.startViewTransition || calme.matches) return peindre();
+  if (direct || !document.startViewTransition || calme.matches || ici.ecran === RECHERCHER) return peindre();
   document.startViewTransition(peindre).ready.catch(() => {}); // fondu interrompu : sans gravité
 }
 
@@ -142,6 +144,7 @@ const ICONES = {
   avoir: '<path d="M3 6.500h18v3.700a1.800 1.800 0 0 0 0 3.600v3.700H3v-3.700a1.800 1.800 0 0 0 0-3.600zM15 9v1.200M15 13.800V15"/>',
   amis: '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c0-3.900 2.900-6 6.500-6s6.500 2.100 6.500 6M15.500 4.900a3.500 3.500 0 0 1 0 6.200M18 14.700c2.200.8 3.500 2.600 3.500 5.300"/>',
   ensemble: '<path d="M5 13V7.500a2.500 2.500 0 0 1 5 0V13M14 13V7.500a2.500 2.500 0 0 1 5 0V13M3 11v7h18v-7M12 11v7M3 14.500h18"/>',
+  loupe: '<circle cx="10.500" cy="10.500" r="6.500"/><path d="m15.500 15.500 5 5"/>', lecture: '<path d="M8 5.500v13l10.500-6.500z"/>',
   poignee: '<path d="M5 9h14M5 15h14"/>', crayon: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
   droite: '<path d="M12 5v14M5 12h14"/>', gauche: '<path d="m6 6 12 12M18 6 6 18"/>', haut: '<path d="m5 12.500 4.500 4.500L19 7.500"/>', bas: '<path d="M9 9.200a3.200 3.200 0 1 1 4.700 2.800c-1.100.6-1.700 1.200-1.700 2.500M12 18.500v.1"/>',
 };
@@ -153,6 +156,7 @@ function afficher() {
   const enListe = !ecran && vue === CLASSEMENT;
   document.body.dataset.ecran = ecran ?? VUES[vue];
   $("retour").hidden = !ecran;
+  $("loupe").hidden = !!ecran;
   $("vues").replaceChildren(...Object.keys(VUES).map((v) =>
     el("button", { "aria-current": v === vue ? "page" : "false", onclick: () => aller({ vue: v }) }, icone(VUES[v]), v)));
   $("onglets").hidden = !!ecran || [A_VOIR, AMIS, ENSEMBLE].includes(vue);
@@ -164,7 +168,8 @@ function afficher() {
   else if (ecran === AVIS) afficherQuestions(o);
   else if (ecran === FICHE) $("volet").replaceChildren(...vueFiche(o));
   else if (ecran === ENVIES) $("volet").replaceChildren(...vueEnvies());
-  else if (ecran === PROPOSEE) $("volet").replaceChildren(...vueProposee(ici.proposee));
+  else if (ecran === PROPOSEE) $("volet").replaceChildren(...vueProposee());
+  else if (ecran === RECHERCHER) afficherRecherche();
   else if (ecran === AMI) $("volet").replaceChildren(...vueAmi());
   else if (vue === AMIS) $("volet").replaceChildren(...vueAmis());
   else if (vue === A_VOIR) $("volet").replaceChildren(...vueAVoir());
@@ -174,17 +179,19 @@ function afficher() {
   }
   else return afficherPaquet();
   affiche = ecran === AVIS ? affiche : null;
-  if (ecran === PROPOSEE) projeter(ici.proposee, el("h2", {}, ici.proposee.titre), el("p", {}, generique(ici.proposee)));
+  if (ecran === PROPOSEE) {
+    const c = proposee();
+    projeter(c, el("h2", {}, c.titre), el("p", {}, generique(c)));
+  }
   else if (ecran === AMI) projeterAmi();
-  else if (ecran === ENVIES || (!ecran && [AMIS, ENSEMBLE].includes(vue))) eclairer(null);
+  else if ([ENVIES, RECHERCHER].includes(ecran) || (!ecran && [AMIS, ENSEMBLE].includes(vue))) eclairer(null);
   else if (vue === A_VOIR && !o) enSalle ? projeterOeuvre(enSalle) : projeter({});
   else projeterOeuvre(o ?? oeuvres.get(classes(type)[0]?.oeuvre));
 }
 function afficherListe() {
   const { type } = ici;
   $("volet").replaceChildren();
-  $("titre").placeholder = $("titre").ariaLabel = { Films: "Ajouter un film", Séries: "Ajouter une série", Animés: "Ajouter un animé", "Dessins animés": "Ajouter un dessin animé" }[type];
-  $("connus").replaceChildren(...[...oeuvres.values()].filter((o) => o.type === type && !avis.has(o.id)).map((o) => el("option", { value: o.titre })));
+  $("chercher").replaceChildren(icone("loupe"), { Films: "Ajouter un film", Séries: "Ajouter une série", Animés: "Ajouter un animé", "Dessins animés": "Ajouter un dessin animé" }[type]);
   const liste = classes(type);
   const file = enAttente(type);
   const ids = liste.map((a) => a.oeuvre);
@@ -296,7 +303,7 @@ function projeterOeuvre(o) {
 const plateformes = new Map(); // id de l'œuvre → ligne de la table plateformes
 const JOUR = 24 * 3600 * 1000;
 const SEMAINE = 7 * JOUR;
-const VERSION = 2; // des fiches, la même que dans plateformes.js
+const VERSION = 3; // des fiches, la même que dans plateformes.js
 async function lirePlateformes() {
   try {
     for (const p of lire(await base.from("plateformes").select())) plateformes.set(p.oeuvre, p);
@@ -312,7 +319,7 @@ async function chargerPlateformes() {
   try {
     const aChercher = [...new Set([...avis.keys(), ...envies.keys(), ...vus.keys()])].filter((id) => perimee(plateformes.get(id)));
     for (let i = 0; i < aChercher.length; i += 15) {
-      for (const p of lire(await base.functions.invoke("plateformes", { body: { oeuvres: aChercher.slice(i, i + 15) } }))) plateformes.set(p.oeuvre, p);
+      for (const p of lire(await base.functions.invoke("plateformes", { body: { oeuvres: aChercher.slice(i, i + 15), numeros: Object.fromEntries(aChercher.slice(i, i + 15).filter((id) => numeros.has(id)).map((id) => [id, numeros.get(id)])) } }))) plateformes.set(p.oeuvre, p);
       poserPlateformes();
     }
   } catch (e) {
@@ -340,18 +347,39 @@ const sousTitre = (o) => [{ [PAS_FINI]: "Pas fini", [A_JOUR]: "Attend la suite",
 function detailOu(o) {
   const p = plateformes.get(o.id);
   if (!p || (p.tmdb && !p.nom)) return []; // pas encore cherché
-  const titre = el("h3", {}, "Où regarder");
-  if (!p.tmdb) return [el("section", {}, titre, el("p", {}, "Titre introuvable. Vérifie son orthographe, ou retire-le et ajoute-le avec son année, par exemple « Dune (1984) »."))];
+  if (!p.tmdb) return [el("section", {}, el("h3", {}, "Où regarder"), el("p", {}, "Titre introuvable. Retire-le, puis ajoute-le depuis la recherche."))];
+  return [vueOffres({ ...p, logos: p.fiche?.logos }, `Pour « ${p.nom} », le ${new Date(p.maj).toLocaleDateString("fr-FR")}, d'après JustWatch via TMDB. `)];
+}
+function vueOffres({ streaming, achat, logos = {}, lien }, note) {
+  const logo = (nom) => logos[nom.replace(/ \(\d+\/\d+ films\)$/, "")];
+  return el("section", {}, el("h3", {}, "Où regarder"),
+    streaming.length ? el("ul", { className: "logos" }, ...streaming.map((nom) => el("li", {}, ...(logo(nom) ? [photo(logo(nom), 92)] : []), nom))) : el("p", {}, "Sur aucune plateforme de streaming en France."),
+    ...(achat.length ? [el("p", { className: "petit" }, `Location ou achat : ${achat.join(", ")}`)] : []),
+    el("p", { className: "petit" }, note, ...(lien ? [el("a", { href: lien, target: "_blank", rel: "noopener" }, "Voir les offres")] : [])));
+}
+/** Genres, résumé, prochaine sortie, bande-annonce. */
+function presenter(f) {
+  const { prochain: p } = f;
   return [
-    el("section", {}, titre,
-      el("dl", {},
-        el("dt", {}, "En streaming"), el("dd", {}, p.streaming.join(", ") || "Aucune plateforme"),
-        el("dt", {}, "Location, achat"), el("dd", {}, p.achat.join(", ") || "Aucune boutique")),
-      el("p", { className: "petit" }, `Pour « ${p.nom} », le ${new Date(p.maj).toLocaleDateString("fr-FR")}, d'après JustWatch via TMDB. `,
-        ...(p.lien ? [el("a", { href: p.lien, target: "_blank", rel: "noopener" }, "Voir les offres")] : [])),
-    ),
+    ...(f.genres?.length || f.resume ? [el("section", { className: "resume" }, ...(f.genres?.length ? [el("p", { className: "petit" }, f.genres.join(", "))] : []), ...(f.resume ? [el("p", {}, f.resume)] : []))] : []),
+    ...(p?.date >= dateDuJour() ? [el("p", {}, `${p.saison ? nomEpisode([p.saison, p.episode]) : p.nom === f.titre ? "Sortie" : p.nom} : ${jourDe(p.date).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" })}`)] : []),
+    ...(f.bande ? [el("button", { className: "bande", onclick: () => projeterBande(f) }, photo(f.fond ?? f.affiche, 780), el("span", {}, icone("lecture"), "Bande-annonce"))] : []),
   ];
 }
+function vuePersonnes({ personnes = [] }) {
+  if (!personnes.length) return [];
+  const role = (p) => p.personnage || { création: "Création", réalisation: "Réalisation", studio: "Studio", acteur: "" }[p.role];
+  return [el("section", {}, el("h3", {}, personnes.some((p) => p.role === "acteur") ? "Équipe et acteurs" : "Équipe"),
+    el("ul", { className: "personnes", tabIndex: 0, "aria-label": "Équipe" }, ...personnes.map((p) => el("li", {}, p.photo ? photo(p.photo, 185) : el("span", { className: "sans-image", "aria-hidden": "true" }, p.nom[0]), el("strong", {}, p.nom), el("small", {}, role(p))))))];
+}
+/** La vidéo vient de YouTube, et seulement quand on la demande. */
+function projeterBande(f) {
+  $("bande").replaceChildren(
+    el("button", { className: "fort", onclick: () => $("bande").close() }, "Fermer"),
+    el("iframe", { title: `Bande-annonce, ${f.titre}`, allow: "autoplay; encrypted-media; fullscreen; picture-in-picture", allowFullscreen: true, referrerPolicy: "strict-origin-when-cross-origin", src: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(f.bande)}?autoplay=1&playsinline=1&rel=0&hl=fr` }));
+  $("bande").showModal();
+}
+document.body.append(el("dialog", { id: "bande", "aria-label": "Bande-annonce", onclose: () => $("bande").replaceChildren(), onclick: (e) => e.target === e.currentTarget && e.target.close() }));
 
 // --- Fiche d'un titre, avec les réponses de tous les membres ---
 
@@ -417,9 +445,9 @@ function vueFiche(o) {
          : bouton("Pourquoi pas", enregistrer(() => noterEnvie(o, { refus: false }), "Ajouté à ta liste « Pourquoi pas » ✓"))];
   return [
     el("div", { className: "actions" }, ...actions),
-    ...(f.resume ? [el("p", {}, f.resume)] : []),
+    ...presenter(f),
     ...(texteSuite(o) ? [el("p", { className: "petit" }, texteSuite(o))] : []),
-    ...vueEpisodes(o), ...detailOu(o), reponses(o),
+    ...vueEpisodes(o), ...detailOu(o), ...vuePersonnes(f), reponses(o),
   ];
 }
 
@@ -472,8 +500,9 @@ const enRenfort = new Set(); // catégories dont on cherche la suite
 /** Numéro TMDB d'une œuvre, comme « movie/27205 » ; à défaut, le sien. */
 function cleDe(id) {
   const p = plateformes.get(id);
-  return p?.tmdb ? `${p.genre}/${p.tmdb}` : `oeuvre/${id}`;
+  return p?.tmdb ? `${p.genre}/${p.tmdb}` : numeros.get(id) ?? `oeuvre/${id}`;
 }
+const numeros = new Map(); // id de l'œuvre → numéro TMDB choisi, tant que sa fiche n'est pas arrivée
 /** Titres que je n'ai pas, dans la première moitié du classement d'un ami qui ne l'a pas abandonné : [numéro, avis des amis]. */
 function aimesParAmis(type) {
   const siens = amis.filter((a) => oeuvres.get(a.oeuvre)?.type === type);
@@ -636,7 +665,12 @@ function lancer(sens) {
   if (navigator.vibrate) navigator.vibrate(12);
   jouer(c, sens);
 }
-const oeuvreDe = (c) => [...oeuvres.values()].find((o) => o.type === c.type && o.titre.toLowerCase() === c.titre.toLowerCase());
+/** Œuvre du catalogue qui correspond à une carte ou à un résultat de recherche. Même nom mais autre numéro : c'est un autre titre. */
+function oeuvreDe(c) {
+  const cle = c.cle ?? c.tmdb, memes = [...oeuvres.values()].filter((o) => o.type === c.type);
+  return memes.find((o) => o.titre.toLowerCase() === c.titre.toLowerCase() && (!cle || [cle, `oeuvre/${o.id}`].includes(cleDe(o.id))))
+    ?? memes.find((o) => cleDe(o.id) === cle && (avis.has(o.id) || envies.has(o.id) || !/\(saga\)$/i.test(o.titre)));
+}
 function jouer(c, sens) {
   if (sens === "bas") passer(c.cle, true);
   else ecartees.add(c.cle);
@@ -646,7 +680,7 @@ function jouer(c, sens) {
   if (sens === "bas") return;
   travaux = travaux.then(async () => {
     try {
-      await (sens === "haut" ? ajouterTitre(c.type, c.titre) : envier(c.type, c.titre, sens === "gauche"));
+      await (sens === "haut" ? ajouterTitre(c.type, c.titre, c) : envier(c.type, c.titre, sens === "gauche", c));
       if (ici.vue === DECOUVRIR && !ici.ecran) afficher();
     } catch (e) {
       console.error(e);
@@ -726,8 +760,8 @@ async function oterEnvie(o) {
   envies.delete(o.id);
   if (!avis.has(o.id)) await quitterCatalogue(o);
 }
-async function envier(type, titre, refus) {
-  const o = await trouverOeuvre(type, titre);
+async function envier(type, titre, refus, c) {
+  const o = await trouverOeuvre(type, titre, c);
   if (avis.has(o.id)) return;
   await noterEnvie(o, { refus });
   chargerPlateformes();
@@ -1085,19 +1119,28 @@ function vueTrio(type) {
   trio.neuf = false;
   return el("section", {}, el("div", { className: "entete" }, el("h3", {}, type), ...(trois.length && !trio.cherche ? [el("button", { "aria-label": `3 autres ${type.toLowerCase()}`, onclick: suite }, "3 autres")] : [])), ...corps);
 }
-function vueProposee(c) {
-  const o = oeuvreDe(c);
+const completes = new Map(); // numéro TMDB → fiche complète d'un titre hors catalogue
+const proposee = () => ({ streaming: [], achat: [], ...ici.proposee, ...completes.get(ici.proposee.tmdb), titre: ici.proposee.titre });
+async function completerProposee(c) {
+  if (completes.has(c.tmdb)) return;
+  try {
+    completes.set(c.tmdb, lire(await base.functions.invoke("plateformes", { body: { fiche: c.tmdb } })));
+  } catch (e) {
+    return console.error(e); // ce qu'on sait déjà reste affiché
+  }
+  if (ici.ecran === PROPOSEE && ici.proposee.tmdb === c.tmdb) afficher();
+}
+function vueProposee() {
+  const c = proposee(), o = oeuvreDe(c);
   const faire = (texte, fort, action, message) => el("button", { className: fort ? "fort" : "", onclick: () => tenter(async () => { await action(); afficher(); return message; }) }, texte);
   const garde = envies.get(o?.id)?.refus === false;
   return [
     avis.has(o?.id) ? el("p", {}, "Ce titre est dans ta liste.") : el("div", { className: "actions" },
-      garde ? faire("Retirer de ma liste", true, () => oterEnvie(o), `« ${c.titre} » retiré.`) : faire("Pourquoi pas", true, () => envier(c.type, c.titre, false), "Ajouté à ta liste « Pourquoi pas » ✓"),
-      faire("Je l'ai vu", false, () => ajouterTitre(c.type, c.titre), "Ajouté dans « À placer » ✓")),
-    ...(c.resume ? [el("p", {}, c.resume)] : []),
+      garde ? faire("Retirer de ma liste", true, () => oterEnvie(o), `« ${c.titre} » retiré.`) : faire("Pourquoi pas", true, () => envier(c.type, c.titre, false, c), "Ajouté à ta liste « Pourquoi pas » ✓"),
+      faire("Je l'ai vu", false, () => ajouterTitre(c.type, c.titre, c), "Ajouté dans « À placer » ✓")),
+    ...presenter(c),
     ...(Object.keys(c.pour ?? {}).length ? [el("section", {}, el("h3", {}, "Proche de vos préférés"), el("dl", {}, ...Object.entries(c.pour).flatMap(([id, titre]) => [el("dt", {}, pseudoDe(id)), el("dd", {}, titre)])))] : []),
-    el("section", {}, el("h3", {}, "Où regarder"),
-      el("dl", {}, el("dt", {}, "En streaming"), el("dd", {}, c.streaming.join(", ") || "Aucune plateforme"), el("dt", {}, "Location, achat"), el("dd", {}, c.achat.join(", ") || "Aucune boutique")),
-      el("p", { className: "petit" }, "D'après JustWatch via TMDB.")),
+    ...(c.lien !== undefined || c.streaming.length || c.achat.length ? [vueOffres(c, "D'après JustWatch via TMDB. ")] : []), ...vuePersonnes(c),
   ];
 }
 
@@ -1231,6 +1274,72 @@ function historiqueAmi(d) {
     el("ul", {}, ...[...j.values()].sort((a, b) => b.quand.localeCompare(a.quand)).map(({ o, episodes }) => el("li", {}, vignette(o), titreSimple(o, episodes.length ? resumerVus(episodes) : "Ajouté à sa liste")))))));
 }
 
+// --- Recherche : tous les films et séries de TMDB, avec leur affiche ---
+
+const recherche = { texte: "", trouves: null, etat: "" }; // `etat` : message à la place des résultats
+const saisieTitre = el("input", { type: "search", placeholder: "Film, série, animé…", ariaLabel: "Rechercher un titre", maxLength: 110, autocomplete: "off", enterKeyHint: "search", oninput: () => chercherTitre(350) });
+const formulaire = el("form", { role: "search", onsubmit: (e) => { e.preventDefault(); saisieTitre.blur(); chercherTitre(0); } }, saisieTitre);
+const resultats = el("div", { id: "resultats" });
+const ouvrirRecherche = () => {
+  aller({ ecran: RECHERCHER });
+  saisieTitre.focus({ preventScroll: true }); // dans le même geste : sinon l'iPhone n'ouvre pas le clavier
+  saisieTitre.select();
+};
+$("loupe").append(icone("loupe"));
+$("loupe").onclick = $("chercher").onclick = ouvrirRecherche;
+function afficherRecherche() {
+  if ($("volet").firstChild !== formulaire) $("volet").replaceChildren(formulaire, resultats);
+  poserResultats();
+}
+function chercherTitre(delai) {
+  const texte = saisieTitre.value.trim();
+  clearTimeout(chercherTitre.minuterie);
+  if (texte === recherche.texte && (recherche.trouves || recherche.etat === "Recherche…")) return;
+  if (texte.length < 2) {
+    Object.assign(recherche, { texte, trouves: null, etat: "" });
+    return poserResultats();
+  }
+  chercherTitre.minuterie = setTimeout(async () => {
+    Object.assign(recherche, { texte, etat: "Recherche…" }); // les résultats d'avant restent, en attendant
+    poserResultats();
+    let suite;
+    try {
+      suite = { trouves: lire(await base.functions.invoke("plateformes", { body: { recherche: texte } })), etat: "" };
+    } catch (e) {
+      console.error(e);
+      suite = { trouves: null, etat: "Recherche impossible. Vérifie ta connexion et réessaie." };
+    }
+    if (recherche.texte !== texte) return; // on a continué à taper
+    Object.assign(recherche, suite);
+    if (ici.ecran === RECHERCHER) poserResultats();
+  }, delai);
+}
+function poserResultats() {
+  const { texte, trouves, etat } = recherche;
+  resultats.classList.toggle("attend", etat === "Recherche…" && !!trouves);
+  resultats.replaceChildren(
+    ...(etat && !trouves ? [el("p", { role: "status" }, etat)] : []),
+    ...(!texte && !etat ? [el("p", {}, "Tape un titre, en français ou dans sa langue d'origine.")] : []),
+    ...(trouves ? [trouves.length ? el("ul", { className: "trouves" }, ...trouves.map(vueTrouve)) : el("p", { role: "status" }, `Aucun titre pour « ${texte} ».`)] : []),
+    ...(texte.length > 1 && etat !== "Recherche…" ? [vueManuel(texte)] : []));
+}
+function vueTrouve(c) {
+  const o = oeuvreDe(c), mien = avis.get(o?.id);
+  const ouvrir = () => aller(o ? { ecran: FICHE, id: o.id } : { ecran: PROPOSEE, proposee: c });
+  const etat = mien?.place ? `N° ${mien.place} dans ton classement` : mien ? "Dans ta liste, à placer" : envies.get(o?.id)?.refus === false ? "Dans tes « Pourquoi pas »" : "";
+  return el("li", {}, el("button", { className: "trouve", onclick: ouvrir }, photo(c.affiche, 185),
+    el("span", {}, el("strong", {}, c.titre), el("span", {}, [{ Films: "Film", Séries: "Série", Animés: "Animé", "Dessins animés": "Dessin animé" }[c.type], c.annee].filter(Boolean).join(", ")), ...(etat ? [el("small", {}, etat)] : []))),
+    ...(mien ? [] : [el("button", { "aria-label": `Je l'ai vu : ${c.titre}`, onclick: () => tenter(async () => (await ajouterTitre(c.type, c.titre, c)) ?? "Ajouté dans « À placer » ✓") }, "Vu")]));
+}
+/** Une saga entière, ou un titre absent de TMDB. */
+function vueManuel(texte) {
+  const nom = el("input", { value: texte, maxLength: 120, required: true, ariaLabel: "Titre" });
+  const type = el("select", { "aria-label": "Catégorie" }, ...TYPES.map((t) => new Option(t, t, false, t === ici.type)));
+  return el("details", {}, el("summary", {}, "Ajouter une saga ou un titre introuvable"),
+    el("form", { className: "manuel", onsubmit: (e) => { e.preventDefault(); const titre = nom.value.trim(); if (titre) tenter(async () => (await ajouterTitre(type.value, titre)) ?? "Ajouté dans « À placer » ✓"); } },
+      el("p", { className: "petit" }, "Pour toute une saga en une seule ligne, écris par exemple « Dune (saga) »."), nom, type, el("button", { className: "fort" }, "Ajouter")));
+}
+
 // --- Ajouter ou retirer un titre ---
 
 async function tenter(action) {
@@ -1242,28 +1351,23 @@ async function tenter(action) {
     dire(ECHEC, true);
   }
 }
-$("ajout").onsubmit = (evenement) => {
-  evenement.preventDefault();
-  const { type } = ici;
-  const titre = $("titre").value.trim();
-  if (!titre) return;
-  tenter(async () => {
-    const message = await ajouterTitre(type, titre, $("suite").value || null);
-    if (!message) $("ajout").reset();
-    return message;
-  });
-};
-/** Œuvre du catalogue commun, ajoutée si elle n'y est pas. */
-async function trouverOeuvre(type, titre, suite_etat = null) {
+/** Œuvre du catalogue commun, ajoutée si elle n'y est pas. `c` : carte ou résultat de recherche, qui dit de quel titre exact il s'agit. */
+async function trouverOeuvre(type, titre, c) {
   await charger(); // un ami vient peut-être d'ajouter ce titre
-  const connu = [...oeuvres.values()].find((o) => o.type === type && o.titre.toLowerCase() === titre.toLowerCase());
-  const o = connu ?? lire(await base.from("oeuvres").insert({ type, titre, suite_etat }).select().single());
+  const pris = (nom) => [...oeuvres.values()].find((o) => o.type === type && o.titre.toLowerCase() === nom.toLowerCase());
+  const connu = c ? oeuvreDe({ ...c, type, titre }) : pris(titre);
+  if (connu) return connu;
+  titre = titre.slice(0, 110);
+  if (pris(titre) && c?.annee) titre += ` (${c.annee})`; // même nom qu'un autre film
+  const o = lire(await base.from("oeuvres").insert({ type, titre }).select().single());
   oeuvres.set(o.id, o);
+  const cle = c?.cle ?? c?.tmdb;
+  if (/^(movie|tv)\//.test(cle)) numeros.set(o.id, cle);
   return o;
 }
 /** Met un titre dans ma file d'attente, et l'enlève de « Pourquoi pas ». Renvoie un message s'il y est déjà. */
-async function ajouterTitre(type, titre, suite_etat) {
-  const o = await trouverOeuvre(type, titre, suite_etat);
+async function ajouterTitre(type, titre, c) {
+  const o = await trouverOeuvre(type, titre, c);
   if (avis.has(o.id)) return `« ${o.titre} » est déjà dans ta liste.`;
   avis.set(o.id, lire(await base.from("avis").insert({ oeuvre: o.id }).select().single()));
   if (envies.has(o.id)) await oterEnvie(o);
@@ -1318,7 +1422,7 @@ function poserQuestion(o) {
   const questions = [
     ["Ce qui t'a le plus plu", "Autant de réponses que tu veux.", plusieurs(b, "forts", o.forts, FORTS)],
     ["Ce qui t'a le moins plu", "Autant de réponses que tu veux.", plusieurs(b, "faibles", o.faibles, FAIBLES)],
-    ["Tu le reverrais ?", texteSuite(o) || "Une seule réponse.", un(b, "revoir", o.suite_etat === "fini" && b.revoir !== A_JOUR ? REVOIR : [A_JOUR, ...REVOIR]),
+    ["Tu le reverrais ?", texteSuite(o) || "Une seule réponse.", un(b, "revoir", (o.suite_etat === "fini" || (!o.suite_etat && fiche(o.id).finie)) && b.revoir !== A_JOUR ? REVOIR : [A_JOUR, ...REVOIR]),
       ...(avecOu ? [saisie("input", "ou_en", "Tu en es où ? (facultatif)", { maxLength: 200, placeholder: "ex. saison 2, épisode 5" })] : []),
       saisie("textarea", "note", "Autre chose ? (facultatif)", { rows: 2, maxLength: 2000 })],
   ];
@@ -1416,7 +1520,7 @@ async function ouvrir() {
   await Promise.race([imagePrete, new Promise((r) => setTimeout(r, 1500))]); // ne pas ouvrir sur un écran noir
   await rideau.pret();
   $("toile").querySelector(".nette")?.animate([{ scale: 1.2 }, { scale: 1 }], { duration: calme.matches ? 0 : 2800, easing: "cubic-bezier(.2,.7,.2,1)" });
-  await lever(1, "#appli h1", "#toile .legende > *, #onglets, #ajout, #attente, #vide, #classement .oeuvre:nth-child(-n+9), #vues button");
+  await lever(1, "#appli h1", "#toile .legende > *, #onglets, #chercher, #attente, #vide, #classement .oeuvre:nth-child(-n+9), #vues button");
   chargerPlateformes();
 }
 /** Ouvre le rideau, puis les éléments `suite` montent l'un après l'autre. */
@@ -1444,6 +1548,9 @@ async function entrer(id) {
   trios.clear();
   invites.clear();
   dossiers.clear();
+  numeros.clear();
+  Object.assign(recherche, { texte: "", trouves: null, etat: "" });
+  saisieTitre.value = "";
   premiers = null;
   membres = null;
   amis = [];

@@ -52,6 +52,7 @@ summary{cursor:pointer}
 #appli{position:relative;min-height:100dvh;padding-bottom:calc(5.2rem + var(--bas));background:linear-gradient(color-mix(in oklab,var(--lum) 60%,var(--nuit)),var(--nuit) 46rem)}
 #appli header>*{pointer-events:auto}
 #appli header{pointer-events:none;position:absolute;z-index:6;inset:calc(var(--haut) + .7rem) 1.1rem auto;display:flex;align-items:center;justify-content:space-between}
+#loupe{display:grid;place-items:center;width:2.9rem;padding:0;margin:0 .5rem 0 auto;border-radius:50%;background:#170a0ecc}
 #appli h1{font-size:2.1rem;text-shadow:0 1px 8px #0008}
 #retour{background:#170a0ecc;padding-left:.7rem}
 #retour::before{content:"";display:inline-block;width:.6em;height:.6em;margin-right:.45em;border:solid currentColor;border-width:0 0 2px 2px;rotate:45deg}
@@ -85,10 +86,7 @@ summary{cursor:pointer}
 .numero b{margin-right:.15em;font:400 1.7rem/1 var(--titre)}
 
 /* Classement */
-#ajout{display:flex;flex-wrap:wrap;gap:.45rem;padding:.4rem 1.1rem .7rem}
-#titre{flex:1 1 60%;min-width:0}
-#suite{flex:1 1 100%;order:3}
-#ajout:not(:focus-within):has(#titre:placeholder-shown) :is(#suite,.fort){display:none}
+#chercher{display:flex;align-items:center;gap:.6rem;width:calc(100% - 2.2rem);margin:.4rem 1.1rem .7rem;border:1px solid #ffffff2e;color:var(--brume);font-weight:400;text-align:left}
 #invite{margin:0 1.1rem .8rem;padding:.8rem .9rem;border-radius:.5rem;background:color-mix(in oklab,var(--lum) 45%,#3a1c22);display:grid;gap:.6rem;font-weight:600}
 #attente,#vide{padding:0 1.1rem .6rem}
 #attente h2{font-size:1.9rem}
@@ -125,7 +123,8 @@ dl+.petit{margin-top:.5rem}
 #reponses article{border-left:3px solid color-mix(in oklab,var(--lum) 60%,var(--toile));padding-left:.9rem;margin-top:1.1rem}
 h4{display:flex;justify-content:space-between;gap:.8rem;margin-bottom:.3rem;font-size:1.05rem}
 :is([data-ecran=avis],[data-ecran=envies],[data-ecran=ensemble],[data-ecran=avoir],[data-ecran=amis]) #toile{display:none}
-:is([data-ecran=avis],[data-ecran=envies],[data-ecran=ensemble],[data-ecran=avoir],[data-ecran=amis]) main{padding-top:calc(var(--haut) + 4rem)}
+[data-ecran=rechercher] #toile{display:none}
+:is([data-ecran=rechercher],[data-ecran=avis],[data-ecran=envies],[data-ecran=ensemble],[data-ecran=avoir],[data-ecran=amis]) main{padding-top:calc(var(--haut) + 4rem)}
 .avance{display:grid;grid-auto-flow:column;gap:.3rem}
 .avance i{height:4px;border-radius:2px;background:#ffffff33}
 .avance .fait{background:var(--rouge)}
@@ -183,6 +182,38 @@ time b{display:block;font:400 2.3rem/1 var(--titre);color:var(--toile)}
 .coche svg{width:1.15rem;height:1.15rem;stroke-width:2.6}
 [aria-pressed=true]>.coche{background:var(--toile);border-color:var(--toile);color:var(--nuit)}
 .episode:disabled .coche{visibility:hidden}
+
+/* Recherche */
+[type=search]{width:100%;font-size:1.1rem;appearance:none;-webkit-appearance:none}
+#resultats{display:grid;gap:1.5rem;transition:opacity .2s}
+.attend{opacity:.5}
+.trouves{display:grid;gap:.8rem}
+.trouves li{display:flex;align-items:center;gap:.6rem}
+.trouve{flex:1;min-width:0;display:grid;grid-template-columns:4.6rem minmax(0,1fr);align-items:center;gap:.9rem;padding:0;background:none;text-align:left;font-weight:400;line-height:1.3}
+.trouve>:is(img,.sans-image){width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:.35rem;background:#ffffff14}
+.trouve>span:last-child{display:grid}
+.trouve strong{font:400 1.6rem/1 var(--titre);margin-bottom:.25rem;overflow-wrap:anywhere}
+.manuel{display:grid;gap:.6rem;max-width:36rem}
+
+/* Fiche complète */
+.resume{display:grid;gap:.4rem}
+.bande{position:relative;overflow:hidden;width:100%;padding:0;aspect-ratio:16/9;border-radius:.6rem}
+.bande :is(img,.sans-image){position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:brightness(.6)}
+.bande>span:last-child{position:relative;display:inline-flex;align-items:center;gap:.5rem;padding:.6rem 1.1rem .6rem .8rem;border-radius:.45rem;background:var(--toile);color:var(--nuit)}
+.bande svg{fill:currentColor}
+.logos{display:flex;flex-wrap:wrap;gap:.6rem 1.2rem}
+.logos li{display:flex;align-items:center;gap:.6rem;font-weight:600}
+.logos img{width:2.9rem;height:2.9rem;border-radius:.6rem}
+.logos~.petit,p~.petit{margin-top:.6rem}
+.personnes{display:flex;gap:.8rem;overflow-x:auto;margin-inline:-1.1rem;padding:0 1.1rem .4rem;scrollbar-width:thin;scrollbar-color:#ffffff40 transparent}
+.personnes li{flex:none;width:5.6rem;font-size:.88rem;line-height:1.2}
+.personnes :is(img,.sans-image){display:grid;place-items:center;width:100%;aspect-ratio:4/5;object-fit:cover;object-position:50% 20%;border-radius:.4rem;margin-bottom:.4rem;background:#ffffff14;font:400 2.2rem/1 var(--titre);color:var(--brume)}
+.personnes :is(strong,small){display:block;overflow-wrap:anywhere}
+.personnes small{font-size:.82rem}
+#bande{width:min(100vw,76rem,150dvh);max-width:none;max-height:none;padding:0;border:0;background:none;overflow:visible}
+#bande::backdrop{background:#0a0406f2}
+#bande iframe{display:block;width:100%;aspect-ratio:16/9;border:0;background:#000}
+#bande button{display:block;margin:0 .8rem .8rem auto}
 
 /* Amis : chacun avec ses numéros 1, puis sa page */
 .membres{display:grid;gap:1.9rem}
@@ -300,17 +331,19 @@ html:has([data-ecran=decouvrir]){overscroll-behavior:none}
   #appli header{left:8.4rem;right:1.4rem}
   #appli h1{font-size:2.8rem}
   main{padding-top:1rem}
-  #onglets{padding:.3rem 5.5rem .8rem 1.4rem}
+  #onglets{padding:.3rem 8.8rem .8rem 1.4rem}
   #volet{padding:4.5rem 1.8rem 3rem}
-  #ajout{padding-inline:1.4rem}
+  #chercher{width:calc(100% - 2.8rem);margin-inline:1.4rem}
   #classement{padding:0 .9rem 2rem}
   #attente,#vide{padding-inline:1.4rem}
   #invite{margin-inline:1.4rem;grid-template-columns:1fr auto;align-items:center}
   :is([data-ecran=avis],[data-ecran=avoir]) #toile{display:block}
   :is([data-ecran=avis],[data-ecran=avoir]) main{padding-top:0}
   .question h2{font-size:3.6rem}
-  :is([data-ecran=envies],[data-ecran=ensemble],[data-ecran=amis]) main{grid-column:2/-1;padding:5rem 2rem 3rem}
-  :is([data-ecran=envies],[data-ecran=ensemble],[data-ecran=amis]) #volet{padding:0;max-width:76rem}
+  :is([data-ecran=envies],[data-ecran=ensemble],[data-ecran=amis],[data-ecran=rechercher]) main{grid-column:2/-1;padding:5rem 2rem 3rem}
+  :is([data-ecran=envies],[data-ecran=ensemble],[data-ecran=amis],[data-ecran=rechercher]) #volet{padding:0;max-width:76rem}
+  .trouves{grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem 3rem}
+  #volet form[role=search]{max-width:36rem}
   .membres{grid-template-columns:repeat(2,minmax(0,1fr));gap:2.4rem 3rem}
   #trios{grid-template-columns:repeat(2,minmax(0,1fr));gap:2.4rem 3rem}
   .seances{grid-template-columns:repeat(auto-fill,minmax(13rem,1fr));gap:1.4rem 1rem}

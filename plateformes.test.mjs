@@ -23,7 +23,7 @@ const FR = (...noms) => ({ ...VIDE, "watch/providers": { results: { FR: { link: 
 
 test("refuse les demandes mal formées et les inconnus, sans appeler TMDB", async (t) => {
   const appels = reseau(t, { "https://base/rest/v1/oeuvres": new Response("", { status: 401 }) });
-  for (const corps of [{}, { oeuvres: [] }, { oeuvres: ["1)"] }, { oeuvres: Array(16).fill(1) }, { conseils: "Films", sauf: ["movie/1&x"] }, { saisons: [] }, { saisons: ["1/2/../3"] }, { saisons: Array(21).fill("1/1") }]) assert.equal((await demander(corps)).status, 400);
+  for (const corps of [{}, { oeuvres: [] }, { oeuvres: ["1)"] }, { oeuvres: Array(16).fill(1) }, { conseils: "Films", sauf: ["movie/1&x"] }, { saisons: [] }, { saisons: ["1/2/../3"] }, { saisons: Array(21).fill("1/1") }, { recherche: "a" }, { fiche: "movie/1/../2" }, { oeuvres: [1], numeros: { 1: "x/1" } }]) assert.equal((await demander(corps)).status, 400);
   assert.equal(appels.length, 0);
   assert.equal((await demander({ oeuvres: [1] })).status, 401);
   assert.deepEqual(appels.map((a) => a.headers), [{ apikey: "publique", Authorization: "Bearer membre" }]);
@@ -33,9 +33,9 @@ test("met à jour les titres périmés, garde le numéro connu, comprend « (198
   t.mock.method(console, "error", () => {});
   const appels = reseau(t, {
     "https://base/rest/v1/oeuvres": [
-      { id: 1, type: "Films", titre: "Récent", plateformes: { genre: "movie", tmdb: 1, maj: new Date().toISOString(), v: 2 } },
-      { id: 6, type: "Séries", titre: "Épisode loin", plateformes: { genre: "tv", tmdb: 6, maj: dans(-2), v: 2, prochain: dans(30) } },
-      { id: 7, type: "Séries", titre: "Épisode demain", plateformes: { genre: "tv", tmdb: 77, maj: dans(-2), v: 2, prochain: dans(1) } },
+      { id: 1, type: "Films", titre: "Récent", plateformes: { genre: "movie", tmdb: 1, maj: new Date().toISOString(), v: 3 } },
+      { id: 6, type: "Séries", titre: "Épisode loin", plateformes: { genre: "tv", tmdb: 6, maj: dans(-2), v: 3, prochain: dans(30) } },
+      { id: 7, type: "Séries", titre: "Épisode demain", plateformes: { genre: "tv", tmdb: 77, maj: dans(-2), v: 3, prochain: dans(1) } },
       { id: 8, type: "Films", titre: "Ancienne version", plateformes: { genre: "movie", tmdb: 88, maj: new Date().toISOString(), v: 1 } },
       { id: 2, type: "Films", titre: "Connu", plateformes: { genre: "movie", tmdb: 22, maj: "1970-01-01T00:00:00+00:00" } },
       { id: 3, type: "Films", titre: "Dune (1984)", plateformes: null },
@@ -105,10 +105,11 @@ test("conseils : réservés à un membre, lus à son nom, sans saga ni suite dé
 
 test("fiche : acteurs pour un film, studio pour un dessin animé", () => {
   const f = { ...VIDE, title: "T", release_date: "2010-07-16", runtime: 148, poster_path: "/a", backdrop_path: "/f", overview: "", genres: [{ id: 28, name: "Action" }], production_companies: [{ id: 3, name: "Pixar" }],
-    credits: { cast: [{ id: 7, name: "Leo" }], crew: [{ id: 5, name: "Nolan", job: "Director" }] } };
+    credits: { cast: [{ id: 7, name: "Leo", character: "Cobb", profile_path: "/leo.jpg" }], crew: [{ id: 5, name: "Nolan", job: "Director" }] } };
   const film = decrire(f);
   assert.deepEqual([film.annee, film.duree, film.auteur, film.genres], ["2010", "2 h 28", "Nolan", ["Action"]]);
   assert.deepEqual(film.personnes.map((p) => [p.nom, p.role]), [["Nolan", "réalisation"], ["Leo", "acteur"]]);
+  assert.deepEqual([film.personnes[1].photo, film.personnes[1].personnage], ["/leo.jpg", "Cobb"]);
   assert.deepEqual(decrire({ ...f, genres: [{ id: 16, name: "Animation" }] }).personnes.map((p) => p.role), ["réalisation", "studio"]);
 });
 
@@ -200,4 +201,33 @@ test("à plusieurs : classements réunis, rien de déjà vu par l'un ou l'autre"
   assert.deepEqual(titres.map((c) => [c.titre, c.pour]), [["Zodiac", { moi: "Alien", [ami]: "Seven" }]]);
   assert.match(appels[0].url, new RegExp(`select=membre,place,.*&membre=in\\.\\(moi,${ami}\\)$`));
   assert.match(appels[1].url, /membre=eq\.moi&refus=is\.true$/);
+});
+
+test("recherche : rangée par catégorie, sans les personnes, membres seulement", async (t) => {
+  const r = (id, media_type, nom, plus) => ({ id, media_type, [media_type === "movie" ? "title" : "name"]: nom, genre_ids: [], original_language: "en", poster_path: "/a.jpg", ...plus });
+  const reponses = {
+    "https://base/rest/v1/membres": [],
+    "https://api.themoviedb.org/3/search/multi": { results: [r(9, "movie", "Sans affiche", { poster_path: null }), r(1, "movie", "Dune", { release_date: "2021-09-15" }), r(2, "person", "Dune"), r(3, "tv", "Frieren", { genre_ids: [16], original_language: "ja" }), r(4, "tv", "Arcane", { genre_ids: [16] }), r(5, "tv", "Dark")] },
+  };
+  const appels = reseau(t, reponses);
+  const trouves = await (await demander({ recherche: " dune " })).json();
+  assert.deepEqual(trouves.map((x) => [x.tmdb, x.type, x.annee]), [["movie/1", "Films", "2021"], ["tv/3", "Animés", ""], ["tv/4", "Dessins animés", ""], ["tv/5", "Séries", ""], ["movie/9", "Films", ""]]);
+  assert.match(appels[1].url, /query=dune$/);
+  reponses["https://base/rest/v1/membres"] = new Response("", { status: 401 });
+  assert.equal((await demander({ recherche: "dune" })).status, 401);
+  assert.equal(appels.length, 3);
+});
+
+test("fiche seule, et numéro choisi dans la recherche plutôt que le premier titre du même nom", async (t) => {
+  const appels = reseau(t, {
+    "https://base/rest/v1/membres": [], "https://base/rest/v1/plateformes": {},
+    "https://base/rest/v1/oeuvres": [{ id: 1, type: "Films", titre: "Dune", plateformes: null }, { id: 2, type: "Films", titre: "Connu", plateformes: { genre: "movie", tmdb: 22, maj: "1970-01-01T00:00:00+00:00" } }],
+    "https://api.themoviedb.org/3/movie/841": { title: "Dune", release_date: "1984-12-14", ...FR("Netflix") },
+    "https://api.themoviedb.org/3/movie/22": { title: "Connu", release_date: "2001-01-01", ...FR() },
+  });
+  const seule = await (await demander({ fiche: "movie/841" })).json();
+  assert.deepEqual([seule.titre, seule.streaming, seule.logos], ["Dune", ["Netflix"], { Netflix: "/netflix.jpg" }]);
+  const lignes = await (await demander({ oeuvres: [1, 2], numeros: { 1: "movie/841", 2: "movie/999" } })).json();
+  assert.deepEqual(lignes.map((l) => l.tmdb), [841, 22]); // un numéro déjà connu ne change pas
+  assert(!appels.some((a) => a.url.includes("search/")));
 });

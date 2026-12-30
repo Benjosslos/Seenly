@@ -65,6 +65,7 @@
     <header>
       <h1>Seenly</h1>
       <button id="retour" hidden>Retour</button>
+      <button id="loupe" aria-label="Rechercher un titre"></button>
       <details id="compte">
         <summary aria-label="Ton compte"></summary>
         <div>
@@ -79,23 +80,14 @@
     <nav id="onglets" aria-label="Catégories"></nav>
     <section id="volet" hidden></section>
     <div id="liste">
-      <form id="ajout">
-        <input id="titre" list="connus" maxlength="120" autocomplete="off" required>
-        <datalist id="connus"></datalist>
-        <select id="suite" aria-label="Y aura-t-il une suite ?">
-          <option value="">Suite : je ne sais pas</option>
-          <option value="attente">Une suite est attendue</option>
-          <option value="fini">C'est terminé</option>
-        </select>
-        <button class="fort">Ajouter</button>
-      </form>
+      <button id="chercher"></button>
       <p id="invite" hidden></p>
       <section id="attente" hidden>
         <h2>À placer</h2>
         <p>Glisse le titre dans ton classement par la poignée, ou choisis sa place.</p>
         <ul id="file"></ul>
       </section>
-      <p id="vide" hidden>Rien ici pour l'instant. Ajoute un premier titre ci-dessus.</p>
+      <p id="vide" hidden>Rien ici pour l'instant. Cherche un premier titre ci-dessus.</p>
       <ol id="classement"></ol>
     </div>
   </main>
