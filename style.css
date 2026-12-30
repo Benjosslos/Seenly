@@ -60,8 +60,8 @@ summary{cursor:pointer}
 #compte div{position:absolute;right:0;top:3.4rem;width:min(20rem,86vw);display:grid;gap:.8rem;padding:1.1rem;border-radius:.6rem;background:#2b151a;font-size:.88rem;color:var(--brume);box-shadow:0 1rem 3rem #000a}
 #compte img{height:.8rem}
 #qui{font:400 1.8rem/1 var(--titre);color:var(--toile)}
-#vues{position:fixed;z-index:20;inset:auto 0 0;display:grid;grid-template-columns:repeat(3,1fr);background:#0f0609;padding:.35rem .5rem calc(.35rem + var(--bas))}
-#vues button{display:grid;justify-items:center;gap:.05rem;padding:.35rem;background:none;color:var(--brume);font-size:.82rem}
+#vues{position:fixed;z-index:20;inset:auto 0 0;display:grid;grid-template-columns:repeat(4,1fr);background:#0f0609;padding:.35rem .5rem calc(.35rem + var(--bas))}
+#vues button{display:grid;justify-items:center;gap:.05rem;padding:.35rem 0;background:none;color:var(--brume);font-size:clamp(.66rem,3.1vw,.82rem);white-space:nowrap}
 #vues [aria-current=page]{color:var(--toile)}
 #vues [aria-current=page] svg{stroke:var(--rouge)}
 #onglets{display:flex;gap:1.2rem;overflow-x:auto;scrollbar-width:none;padding:.5rem 1.1rem .4rem}
@@ -70,6 +70,8 @@ summary{cursor:pointer}
 #onglets i{position:absolute;right:-.55rem;top:.6rem;width:.5rem;height:.5rem;border-radius:50%;background:var(--ampoule)}
 #etat{position:fixed;z-index:30;left:50%;bottom:calc(5.4rem + var(--bas));translate:-50%;pointer-events:none;width:max-content;max-width:calc(100vw - 2rem);padding:.5rem 1rem;border-radius:.45rem;background:var(--toile);color:var(--nuit);font-weight:600}
 #etat:empty{display:none}
+#etat:has(button){display:flex;align-items:center;gap:.8rem;padding:.3rem .3rem .3rem 1rem;pointer-events:auto}
+#etat button{flex:none;padding-inline:.8rem;background:var(--nuit);color:var(--toile)}
 [data-ecran=decouvrir] #etat{bottom:auto;top:calc(var(--haut) + .8rem)}
 
 /* La toile */
@@ -121,8 +123,8 @@ dd{white-space:pre-line;overflow-wrap:anywhere}
 dl+.petit{margin-top:.5rem}
 #reponses article{border-left:3px solid color-mix(in oklab,var(--lum) 60%,var(--toile));padding-left:.9rem;margin-top:1.1rem}
 h4{display:flex;justify-content:space-between;gap:.8rem;margin-bottom:.3rem;font-size:1.05rem}
-:is([data-ecran=avis],[data-ecran=envies],[data-ecran=ensemble]) #toile{display:none}
-:is([data-ecran=avis],[data-ecran=envies],[data-ecran=ensemble]) main{padding-top:calc(var(--haut) + 4rem)}
+:is([data-ecran=avis],[data-ecran=envies],[data-ecran=ensemble],[data-ecran=avoir]) #toile{display:none}
+:is([data-ecran=avis],[data-ecran=envies],[data-ecran=ensemble],[data-ecran=avoir]) main{padding-top:calc(var(--haut) + 4rem)}
 .avance{display:grid;grid-auto-flow:column;gap:.3rem}
 .avance i{height:4px;border-radius:2px;background:#ffffff33}
 .avance .fait{background:var(--rouge)}
@@ -141,6 +143,45 @@ h4{display:flex;justify-content:space-between;gap:.8rem;margin-bottom:.3rem;font
 .seances small{display:block}
 .refus li{display:flex;align-items:center;justify-content:space-between;gap:.6rem;padding:.4rem 0}
 #volet summary{padding:.6rem 0;font-weight:600}
+
+/* À voir : un ticket par série, dont on déchire le talon */
+.tickets{display:grid;gap:.8rem}
+.ticket{--talon:4.6rem;display:grid;grid-template-columns:minmax(0,1fr) var(--talon);border-radius:.4rem;overflow:hidden;color:var(--nuit);-webkit-mask:radial-gradient(circle .5rem at calc(100% - var(--talon)) 0,#0000 96%,#000) top/100% 51% no-repeat,radial-gradient(circle .5rem at calc(100% - var(--talon)) 100%,#0000 96%,#000) bottom/100% 51% no-repeat;mask:radial-gradient(circle .5rem at calc(100% - var(--talon)) 0,#0000 96%,#000) top/100% 51% no-repeat,radial-gradient(circle .5rem at calc(100% - var(--talon)) 100%,#0000 96%,#000) bottom/100% 51% no-repeat}
+.billet{display:grid;grid-template-columns:5.2rem minmax(0,1fr);gap:.9rem;padding:0 .6rem 0 0;border-radius:0;background:var(--toile);text-align:left;font-weight:400;line-height:1.3}
+.billet .vignette{width:100%;height:100%;min-height:7.8rem;aspect-ratio:auto;border-radius:0}
+.billet>span:last-child{display:grid;align-content:center;padding:.6rem 0}
+.billet strong{font:400 1.75rem/1 var(--titre);margin-bottom:.25rem;overflow-wrap:anywhere}
+.titre-episode{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.titre-episode:empty{display:none}
+.billet small{color:#6b5557;margin-top:.2rem}
+.talon{display:grid;place-content:center;justify-items:center;gap:.1rem;padding:0;border-radius:0;border-left:2px dashed #170a0e59;background:var(--toile);color:var(--nuit);font-weight:700}
+.ticket :focus-visible{outline-color:#c4171f;outline-offset:-5px}
+.ticket button:active{scale:1}
+.lignes{display:grid;gap:1.1rem;margin-top:.8rem}
+.lignes li{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+.lignes .nom{flex:1 1 9rem}
+.place{flex:1 1 100%;display:grid;grid-template-columns:1fr 1fr auto;gap:.45rem}
+.place select{min-width:0;padding-inline:.6rem}
+.programme li{display:flex;align-items:center;gap:.9rem;padding:.4rem 0}
+time{flex:none;width:3.4rem;text-align:center;font-size:.9rem;color:var(--brume)}
+time b{display:block;font:400 2.3rem/1 var(--titre);color:var(--toile)}
+
+/* Épisodes, sur la fiche d'une série */
+#episodes>button{margin-bottom:.6rem}
+#episodes>ul{display:grid;gap:.5rem}
+#episodes ol{margin:.3rem 0 .8rem}
+.saison{position:relative;overflow:hidden;width:100%;display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.lignes+button{margin-top:1rem}
+.saison+button{margin-top:.5rem}
+.saison i{position:absolute;inset:auto 0 0;height:3px;background:var(--rouge);transform-origin:0 0;scale:var(--fait) 1}
+.episode{width:100%;display:grid;grid-template-columns:1.9rem minmax(0,1fr) 2rem;align-items:center;gap:.7rem;padding:.5rem .3rem;background:none;text-align:left;line-height:1.25;border-radius:.3rem}
+.episode b{font:400 1.5rem/1 var(--titre);color:var(--brume);text-align:center}
+.episode strong{font-weight:600}
+.episode small{display:block}
+.coche{display:grid;place-items:center;width:2rem;height:2rem;border-radius:50%;border:2px solid #ffffff59;color:transparent}
+.coche svg{width:1.15rem;height:1.15rem;stroke-width:2.6}
+[aria-pressed=true]>.coche{background:var(--toile);border-color:var(--toile);color:var(--nuit)}
+.episode:disabled .coche{visibility:hidden}
 
 /* Regarder avec… : une rangée de sièges, puis trois titres par catégorie */
 .rangee{display:flex;flex-wrap:wrap;gap:1.1rem .35rem}
@@ -224,6 +265,7 @@ html:has([data-ecran=decouvrir]){overscroll-behavior:none}
 
 @media (min-width:60rem){
   #appli{display:grid;grid-template-columns:6rem minmax(0,1.45fr) minmax(25rem,1fr);padding:0}
+  #vues button{white-space:normal}
   #vues{position:sticky;inset:0 auto auto;height:100dvh;grid-template-columns:1fr;align-content:center;gap:.8rem}
   #toile{position:sticky;top:0;height:100dvh;clip-path:polygon(0 0,100% 0,97.5% 100%,2.5% 100%)}
   #toile .legende{inset:auto 3.6rem 3rem}
@@ -238,8 +280,8 @@ html:has([data-ecran=decouvrir]){overscroll-behavior:none}
   #classement{padding:0 .9rem 2rem}
   #attente,#vide{padding-inline:1.4rem}
   #invite{margin-inline:1.4rem;grid-template-columns:1fr auto;align-items:center}
-  [data-ecran=avis] #toile{display:block}
-  [data-ecran=avis] main{padding-top:0}
+  :is([data-ecran=avis],[data-ecran=avoir]) #toile{display:block}
+  :is([data-ecran=avis],[data-ecran=avoir]) main{padding-top:0}
   .question h2{font-size:3.6rem}
   :is([data-ecran=envies],[data-ecran=ensemble]) main{grid-column:2/-1;padding:5rem 2rem 3rem}
   :is([data-ecran=envies],[data-ecran=ensemble]) #volet{padding:0;max-width:76rem}
@@ -249,7 +291,8 @@ html:has([data-ecran=decouvrir]){overscroll-behavior:none}
   [data-ecran=decouvrir] #toile{display:block;grid-area:1/2/2/-1;clip-path:none}
   [data-ecran=decouvrir] #toile::after{background:#170a0ed1}
   [data-ecran=decouvrir] main{grid-area:1/2/2/-1;position:relative;height:100dvh;padding-top:1.1rem}
-  [data-ecran=decouvrir] #appli header{left:2.4rem}
+  [data-ecran=decouvrir] #appli header{left:2.4rem}
+
   [data-ecran=decouvrir] #onglets{align-self:center;padding:0 0 .6rem}
   #scene{width:min(100%,46rem);margin:auto;padding-bottom:1.3rem}
   .gestes button{font-size:.95rem}

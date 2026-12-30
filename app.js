@@ -19,10 +19,11 @@ function el(balise, proprietes = {}, ...enfants) {
   return e;
 }
 let minuterie;
-function dire(texte, reste = false) {
-  $("etat").textContent = texte;
+/** `bouton` : [texte, action], à toucher tant que le message est là. */
+function dire(texte, reste = false, bouton) {
+  $("etat").replaceChildren(texte, ...(bouton ? [el("button", { onclick: () => { dire(""); bouton[1](); } }, bouton[0])] : []));
   clearTimeout(minuterie);
-  if (!reste) minuterie = setTimeout(() => ($("etat").textContent = ""), 2500);
+  if (!reste) minuterie = setTimeout(() => ($("etat").textContent = ""), bouton ? 7000 : 2500);
 }
 const ECHEC = "Pas enregistré. Vérifie ta connexion et réessaie.";
 const lire = ({ data, error }) => {
@@ -50,6 +51,7 @@ async function charger() {
     base.from("oeuvres").select().then(lire),
     base.from("avis").select().eq("membre", moi).then(lire),
     base.from("envies").select().eq("membre", moi).then(lire),
+    chargerVus(),
   ]);
   if (aRanger.size || envoiEnCours) return; // un déplacement a eu lieu entre-temps : ne pas l'écraser
   oeuvres.clear();
@@ -98,14 +100,15 @@ async function envoyerOrdre() {
 
 // --- Navigation : une vue, et parfois un écran ouvert par-dessus ---
 
-const [CLASSEMENT, DECOUVRIR, ENSEMBLE] = ["Classement", "À découvrir", "Regarder avec"];
-const VUES = { [CLASSEMENT]: "classement", [DECOUVRIR]: "decouvrir", [ENSEMBLE]: "ensemble" }; // nom dans style.css et icône
+const [CLASSEMENT, A_VOIR, DECOUVRIR, ENSEMBLE] = ["Classement", "À voir", "À découvrir", "Regarder avec"];
+const VUES = { [CLASSEMENT]: "classement", [A_VOIR]: "avoir", [DECOUVRIR]: "decouvrir", [ENSEMBLE]: "ensemble" }; // nom dans style.css et icône
 const [FICHE, AVIS, ENVIES, PROPOSEE] = ["fiche", "avis", "envies", "proposee"];
 const ici = { vue: CLASSEMENT, type: TYPES[0], ecran: null, id: null, proposee: null };
 const calme = matchMedia("(prefers-reduced-motion:reduce)");
 let hauteur = 0; // défilement de la liste, à retrouver en revenant d'une fiche
 function aller(vers) {
   if (!ici.ecran) hauteur = scrollY;
+  if ($("etat").querySelector("button")) dire(""); // « Annuler » ne concerne que la page quittée
   Object.assign(ici, { ecran: null, id: null, proposee: null }, vers);
   history.pushState({ ...ici }, "");
   montrer(0);
@@ -117,7 +120,11 @@ addEventListener("popstate", ({ state }) => {
   montrer(ici.ecran ? 0 : hauteur);
 });
 function montrer(y) {
-  if (ici.ecran === FICHE) chargerReponses(ici.id);
+  if (ici.ecran === FICHE) {
+    chargerReponses(ici.id);
+    ouvrirSaison(ici.id, commence(ici.id) || !avis.has(ici.id) ? suivant(ici.id)?.[0] : null);
+  }
+  if (ici.vue === A_VOIR && !ici.ecran) ordre = [];
   if (ici.vue === DECOUVRIR && !ici.ecran) chargerConseils(ici.type);
   if (ici.vue === ENSEMBLE && !ici.ecran) chargerMembres();
   const peindre = () => {
@@ -131,6 +138,7 @@ function montrer(y) {
 
 const ICONES = {
   classement: '<path d="M4 20V11h5v9M9.5 20V4h5v16M15 20v-6h5v6"/>', decouvrir: '<rect x="8" y="3.5" width="11" height="15" rx="1.5"/><path d="M5 7.5v11A2 2 0 0 0 7 20.500h8"/>',
+  avoir: '<path d="M3 6.500h18v3.700a1.800 1.800 0 0 0 0 3.600v3.700H3v-3.700a1.800 1.800 0 0 0 0-3.600zM15 9v1.200M15 13.800V15"/>',
   ensemble: '<path d="M5 13V7.500a2.500 2.500 0 0 1 5 0V13M14 13V7.500a2.500 2.500 0 0 1 5 0V13M3 11v7h18v-7M12 11v7M3 14.500h18"/>',
   poignee: '<path d="M5 9h14M5 15h14"/>', crayon: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
   droite: '<path d="M12 5v14M5 12h14"/>', gauche: '<path d="m6 6 12 12M18 6 6 18"/>', haut: '<path d="m5 12.500 4.500 4.500L19 7.500"/>', bas: '<path d="M9 9.200a3.200 3.200 0 1 1 4.700 2.800c-1.100.6-1.700 1.200-1.700 2.500M12 18.500v.1"/>',
@@ -145,7 +153,7 @@ function afficher() {
   $("retour").hidden = !ecran;
   $("vues").replaceChildren(...Object.keys(VUES).map((v) =>
     el("button", { "aria-current": v === vue ? "page" : "false", onclick: () => aller({ vue: v }) }, icone(VUES[v]), v)));
-  $("onglets").hidden = !!ecran || vue === ENSEMBLE;
+  $("onglets").hidden = !!ecran || [A_VOIR, ENSEMBLE].includes(vue);
   $("onglets").replaceChildren(...TYPES.map((t) =>
     el("button", { "aria-pressed": t === type, onclick: () => aller({ type: t }) }, t, ...(enAttente(t).length ? [el("i", { title: "Titres à placer" })] : []))));
   $("liste").hidden = !enListe;
@@ -155,6 +163,7 @@ function afficher() {
   else if (ecran === FICHE) $("volet").replaceChildren(...vueFiche(o));
   else if (ecran === ENVIES) $("volet").replaceChildren(...vueEnvies());
   else if (ecran === PROPOSEE) $("volet").replaceChildren(...vueProposee(ici.proposee));
+  else if (vue === A_VOIR) $("volet").replaceChildren(...vueAVoir());
   else if (vue === ENSEMBLE) {
     $("volet").replaceChildren(...vueEnsemble());
     poserTrios();
@@ -163,6 +172,7 @@ function afficher() {
   affiche = ecran === AVIS ? affiche : null;
   if (ecran === PROPOSEE) projeter(ici.proposee, el("h2", {}, ici.proposee.titre), el("p", {}, generique(ici.proposee)));
   else if (ecran === ENVIES || document.body.dataset.ecran === VUES[ENSEMBLE]) eclairer(null);
+  else if (vue === A_VOIR && !o) enSalle ? projeterOeuvre(enSalle) : projeter({});
   else projeterOeuvre(o ?? oeuvres.get(classes(type)[0]?.oeuvre));
 }
 function afficherListe() {
@@ -295,7 +305,7 @@ async function chargerPlateformes() {
     return !(Date.parse(p?.maj) > Date.now() - (bientot ? JOUR : SEMAINE)) || (p.tmdb && p.fiche?.v !== VERSION);
   };
   try {
-    const aChercher = [...new Set([...avis.keys(), ...envies.keys()])].filter((id) => perimee(plateformes.get(id)));
+    const aChercher = [...new Set([...avis.keys(), ...envies.keys(), ...vus.keys()])].filter((id) => perimee(plateformes.get(id)));
     for (let i = 0; i < aChercher.length; i += 15) {
       for (const p of lire(await base.functions.invoke("plateformes", { body: { oeuvres: aChercher.slice(i, i + 15) } }))) plateformes.set(p.oeuvre, p);
       poserPlateformes();
@@ -311,7 +321,7 @@ function poserPlateformes() {
     li.querySelector(".vignette").replaceWith(vignette(o));
     li.querySelector("small").textContent = sousTitre(o);
   }
-  if ([FICHE, ENVIES].includes(ici.ecran)) afficher();
+  if ([FICHE, ENVIES].includes(ici.ecran) || (ici.vue === A_VOIR && !ici.ecran && !$("volet").contains(document.activeElement?.closest("select")))) afficher();
   else if (ici.vue === CLASSEMENT && !$("toile").dataset.image) projeterOeuvre(oeuvres.get(ici.id ?? classes(ici.type)[0]?.oeuvre));
 }
 const texteSuite = (o) => o.suite_etat && (o.suite_texte || (o.suite_etat === "attente" ? "Suite attendue" : "Terminé"));
@@ -399,7 +409,7 @@ function vueFiche(o) {
     el("div", { className: "actions" }, ...actions),
     ...(f.resume ? [el("p", {}, f.resume)] : []),
     ...(texteSuite(o) ? [el("p", { className: "petit" }, texteSuite(o))] : []),
-    ...detailOu(o), reponses(o),
+    ...vueEpisodes(o), ...detailOu(o), reponses(o),
   ];
 }
 
@@ -577,7 +587,8 @@ function rendreGlissante(carte) {
     g = null;
     scene.classList.remove("en-main");
     const loin = Math.hypot(dx, dy), sens = vers(dx, dy);
-    // Vitesse dans le sens du geste, en pixels par milliseconde ; nulle si la carte était tenue immobile.
+    // Vitesse dans le sens du geste, en pixels par milliseconde ; nulle si la carte était tenue immobile.
+
     const elan = e.timeStamp - t < 120 ? vx * SENS[sens].x + vy * SENS[sens].y : 0;
     if (e.type === "pointerup" && (loin >= seuil() || (elan > 0.5 && loin > 30)) && elan > -0.2) return lancer(sens);
     viser(sens, 0);
@@ -733,6 +744,247 @@ function vueEnvies() {
     ...(refus.length ? [el("details", {}, el("summary", {}, `Pas intéressé (${refus.length})`),
       el("ul", { className: "refus" }, ...refus.map((o) => el("li", {}, o.titre, el("button", { "aria-label": `Proposer à nouveau ${o.titre}`, onclick: () => reproposer(o) }, "Reproposer")))))] : []),
   ];
+}
+
+// --- À voir : épisode suivant de chaque série, sorties à venir. Les épisodes se cochent un par un (episodes.sql) ---
+
+const vus = new Map(); // id de l'œuvre → { quand, saisons: Map(saison → Set des épisodes vus) }
+let suivi = false; // mes épisodes vus sont chargés
+let coches = 0, cochesEnCours = 0; // pour ne pas écraser une coche pas encore enregistrée
+async function chargerVus() {
+  const avant = coches, pour = moi;
+  try {
+    const lignes = lire(await base.from("progression").select("oeuvre, saison, vus, dernier").eq("membre", moi));
+    if (pour !== moi || avant !== coches || cochesEnCours) return;
+    vus.clear();
+    for (const l of lignes) {
+      const v = vusDe(l.oeuvre);
+      v.saisons.set(l.saison, new Set(l.vus));
+      if (l.dernier > v.quand) v.quand = l.dernier;
+    }
+    suivi = true;
+  } catch (e) {
+    console.error(e); // le reste de l'appli marche sans
+  }
+}
+function vusDe(id) {
+  if (!vus.has(id)) vus.set(id, { quand: "", saisons: new Map() });
+  return vus.get(id);
+}
+const estVu = (id, [saison, n]) => !!vus.get(id)?.saisons.get(saison)?.has(n);
+const commence = (id) => [...(vus.get(id)?.saisons.values() ?? [])].some((s) => s.size);
+const dateDuJour = () => new Date().toLocaleDateString("sv"); // aaaa-mm-jj, à l'heure d'ici
+/** Épisodes déjà diffusés d'une série, dans l'ordre : [saison, numéro]. */
+function diffuses(id) {
+  const { saisons = [], dernier, prochain } = fiche(id);
+  const fin = prochain?.saison && prochain.date <= dateDuJour() ? prochain : dernier;
+  const sorti = (s, n) =>
+    fin?.saison ? s < fin.saison || (s === fin.saison && n <= fin.episode)
+    : fin && prochain?.saison ? s < prochain.saison || (s === prochain.saison && n < prochain.episode)
+    : !!fin; // le dernier diffusé est un épisode spécial
+  return saisons.flatMap(([s, premier, nombre]) => Array.from({ length: nombre }, (_, i) => [s, premier + i])).filter(([s, n]) => sorti(s, n));
+}
+/** Ce qui reste après le dernier épisode vu : un épisode sauté ne bloque pas la suite. */
+function restants(id) {
+  const tous = diffuses(id);
+  return tous.slice(tous.findLastIndex((e) => estVu(id, e)) + 1);
+}
+const suivant = (id) => restants(id)[0];
+const nomEpisode = ([s, n]) => `Saison ${s}, épisode ${n}`;
+
+const saisonsLues = new Map(); // « 1396/2 » → épisodes, ou null tant qu'ils ne sont pas là
+const cleSaison = (id, s) => `${plateformes.get(id)?.tmdb}/${s}`;
+const detailEpisode = (id, [s, n]) => saisonsLues.get(cleSaison(id, s))?.find((e) => e.n === n);
+/** Noms et dates des épisodes. Sans eux, l'appli affiche les numéros. */
+async function lireSaisons(cles) {
+  const aLire = [...new Set(cles)].filter((c) => !saisonsLues.has(c));
+  for (const c of aLire) saisonsLues.set(c, null);
+  for (let i = 0; i < aLire.length; i += 20) {
+    const lot = aLire.slice(i, i + 20);
+    try {
+      const recues = lire(await base.functions.invoke("plateformes", { body: { saisons: lot } }));
+      lot.forEach((c, k) => (recues[k] ? saisonsLues.set(c, recues[k].episodes) : saisonsLues.delete(c)));
+    } catch (e) {
+      console.error(e);
+      setTimeout(() => lot.forEach((c) => saisonsLues.delete(c)), 30000); // pas de nouvel essai en boucle
+      continue;
+    }
+    for (const id of vuesOuvertes()) poserNoms(id);
+  }
+}
+const vuesOuvertes = () => new Set([...document.querySelectorAll("[data-noms]")].map((n) => +n.dataset.noms.split("/")[0]));
+/** Sans tout réafficher : une place est peut-être en cours de choix. */
+function poserNoms(id) {
+  for (const n of document.querySelectorAll(`[data-noms^="${id}/"]`)) {
+    const [, s, e] = n.dataset.noms.split("/").map(Number);
+    n.textContent = n.dataset.date ? texteDate(id, [s, e]) : detailEpisode(id, [s, e])?.nom ?? n.textContent;
+  }
+}
+const texteDate = (id, e) => { const d = detailEpisode(id, e)?.date; return d ? jourDe(d).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }) : ""; };
+const jourDe = (date) => new Date(`${date}T12:00`);
+
+/** Coche ou décoche tout de suite, puis enregistre. `quand` vide : vu avant d'être noté ici. */
+function cocher(o, liste, oui, quand = new Date().toISOString()) {
+  liste = liste.filter((e) => estVu(o.id, e) !== oui);
+  const v = vusDe(o.id);
+  const poser = (x) => liste.forEach(([s, n]) => {
+    if (!v.saisons.has(s)) v.saisons.set(s, new Set());
+    v.saisons.get(s)[x ? "add" : "delete"](n);
+  });
+  poser(oui);
+  if (oui && quand) v.quand = quand;
+  coches++;
+  cochesEnCours++;
+  const repere = document.activeElement?.dataset.coche;
+  afficher();
+  if (repere) document.querySelector(`[data-coche="${repere}"]`)?.focus({ preventScroll: true });
+  travaux = travaux.then(async () => {
+    try {
+      if (oui) lire(await base.from("episodes").upsert(liste.map(([saison, episode]) => ({ membre: moi, oeuvre: o.id, saison, episode, vu_le: quand })), { ignoreDuplicates: true }));
+      else for (const s of new Set(liste.map(([x]) => x)))
+        lire(await base.from("episodes").delete().eq("membre", moi).eq("oeuvre", o.id).eq("saison", s).in("episode", liste.filter(([x]) => x === s).map(([, n]) => n)));
+    } catch (e) {
+      console.error(e);
+      poser(!oui);
+      dire(ECHEC, true);
+      if (ici.ecran === FICHE || (ici.vue === A_VOIR && !ici.ecran)) afficher();
+    }
+    cochesEnCours--;
+  });
+}
+
+let ordre = []; // des tickets, gardé tant qu'on reste sur la page : un ticket déchiré ne change pas de place
+let toutesPerdues = false; // « Où en es-tu ? » déplié
+let enSalle = null; // titre qui éclaire la page
+function vueAVoir() {
+  enSalle = null;
+  if (!suivi) return [el("h2", {}, "À voir"), el("p", {}, "Tes épisodes ne sont pas chargés. Vérifie ta connexion et réessaie."),
+    el("div", { className: "choix" }, el("button", { className: "fort", onclick: async () => { await chargerVus(); afficher(); } }, "Réessayer"))];
+  const suivies = [...oeuvres.values()].filter((o) => (avis.has(o.id) || envies.get(o.id)?.refus === false || commence(o.id)) && !envies.get(o.id)?.refus && avis.get(o.id)?.revoir !== "Abandonné");
+  const series = suivies.filter((o) => fiche(o.id).saisons?.length);
+  const enCours = series.filter((o) => commence(o.id));
+  const rang = (o) => (ordre.includes(o.id) ? ordre.indexOf(o.id) : Infinity);
+  const tickets = enCours.filter((o) => suivant(o.id)).sort((a, b) => rang(a) - rang(b) || vus.get(b.id).quand.localeCompare(vus.get(a.id).quand));
+  ordre = [...new Set([...ordre, ...tickets.map((o) => o.id)])];
+  const finies = enCours.filter((o) => !suivant(o.id) && fiche(o.id).finie && !avis.has(o.id));
+  const perdues = series.filter((o) => !commence(o.id) && [PAS_FINI, A_JOUR].includes(avis.get(o.id)?.revoir) && diffuses(o.id).length);
+  const nouvelles = series.filter((o) => !commence(o.id) && !avis.has(o.id) && diffuses(o.id).length);
+  const sorties = suivies.filter((o) => fiche(o.id).prochain?.date >= dateDuJour()).sort((a, b) => fiche(a.id).prochain.date.localeCompare(fiche(b.id).prochain.date));
+  enSalle = tickets[0] ?? sorties[0] ?? null;
+  lireSaisons(tickets.map((o) => cleSaison(o.id, suivant(o.id)[0])));
+  const partie = (titre, ...corps) => el("section", {}, el("h3", {}, titre), ...corps);
+  return [
+    el("h2", {}, "À voir"),
+    tickets.length ? el("ul", { className: "tickets" }, ...tickets.map(ticket))
+      : el("p", {}, perdues.length ? "Dis où tu en es dans une série : l'épisode suivant s'affichera ici."
+        : nouvelles.length || enCours.length ? "Aucun épisode en attente. Commence une série, ou reviens à la prochaine sortie."
+        : "Aucune série en cours. Garde une série dans « Pourquoi pas », ou coche un épisode sur sa fiche."),
+    ...(finies.length ? [partie("Finies, à classer", el("ul", { className: "lignes" }, ...finies.map((o) => el("li", {}, titreSimple(o, "Tu as tout vu."),
+      el("button", { className: "fort", "aria-label": `Classer ${o.titre}`, onclick: () => tenter(async () => { await ajouterTitre(o.type, o.titre); aller({ vue: CLASSEMENT, type: o.type }); return "Choisis maintenant sa place."; }) }, "Classer")))))] : []),
+    ...(perdues.length ? [partie("Où en es-tu ?", el("p", { className: "petit" }, "Choisis le dernier épisode que tu as vu. Ceux d'avant seront cochés aussi."), el("ul", { className: "lignes" }, ...perdues.slice(0, toutesPerdues ? undefined : 3).map(situer)),
+      ...(perdues.length > 3 && !toutesPerdues ? [el("button", { onclick: () => { toutesPerdues = true; afficher(); } }, `Voir les ${perdues.length} séries`)] : []))] : []),
+    ...(sorties.length ? [partie("Sorties à venir", el("ol", { className: "programme" }, ...sorties.map(sortie)))] : []),
+    ...(nouvelles.length ? [partie("À commencer", el("ul", { className: "seances" }, ...nouvelles.map((o) => el("li", {},
+      el("button", { onclick: () => aller({ ecran: FICHE, id: o.id }) }, photo(fiche(o.id).fond ?? fiche(o.id).affiche, 300), el("strong", {}, o.titre), el("small", {}, [fiche(o.id).duree, texteOu(o.id)].filter(Boolean).join(". ")))))))] : []),
+  ];
+}
+const titreSimple = (o, ...texte) => el("button", { className: "nom", onclick: () => aller({ ecran: FICHE, id: o.id }) }, el("strong", {}, o.titre), el("small", {}, ...texte));
+function ticket(o) {
+  const e = suivant(o.id), reste = restants(o.id).length - 1;
+  const talon = el("button", { className: "talon", "aria-label": `Vu : ${o.titre}, ${nomEpisode(e)}`, onclick: () => dechirer(o, e, talon) }, icone("haut"), "Vu");
+  talon.dataset.coche = `ticket-${o.id}`;
+  const nom = el("span", { className: "titre-episode" }, detailEpisode(o.id, e)?.nom ?? "");
+  nom.dataset.noms = [o.id, ...e].join("/");
+  return el("li", { className: "ticket", onmouseenter: () => large.matches && projeterOeuvre(o) },
+    el("button", { className: "billet", onclick: () => aller({ ecran: FICHE, id: o.id }) }, vignette(o),
+      el("span", {}, el("strong", {}, o.titre), el("span", {}, nomEpisode(e)), nom,
+        el("small", {}, [reste ? `Encore ${reste} après` : "Le dernier sorti", plateformes.get(o.id)?.streaming[0]].filter(Boolean).join(", ")))),
+    talon);
+}
+/** Le talon se détache et tombe ; le ticket passe à l'épisode suivant. */
+function dechirer(o, e, talon) {
+  if (!calme.matches) {
+    const { left, top, width, height } = talon.getBoundingClientRect();
+    const chute = talon.cloneNode(true);
+    chute.inert = true;
+    delete chute.dataset.coche;
+    Object.assign(chute.style, { position: "fixed", zIndex: 25, margin: 0, left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px`, pointerEvents: "none" });
+    document.body.append(chute);
+    chute.animate([{ transformOrigin: "0 100%", rotate: "0deg" }, { transformOrigin: "0 100%", rotate: "14deg", translate: ".5rem 0", offset: 0.3 }, { transformOrigin: "0 100%", rotate: "50deg", translate: `1rem ${innerHeight - top}px` }], { duration: 720, easing: "cubic-bezier(.5,0,.8,.6)" })
+      .finished.finally(() => chute.remove());
+  }
+  if (navigator.vibrate) navigator.vibrate(12);
+  cocher(o, [e], true);
+  const suite = suivant(o.id);
+  dire(suite ? `${o.titre}, épisode ${e[1]} vu ✓` : `${o.titre} : ${fiche(o.id).finie ? "tu as tout vu" : "tu es à jour"} ✓`, false, ["Annuler", () => cocher(o, [e], false)]);
+}
+/** Série commencée avant d'être suivie ici : choisir le dernier épisode vu. */
+function situer(o) {
+  const tous = diffuses(o.id), a = avis.get(o.id);
+  const numero = (mot) => +a.ou_en.match(new RegExp(`(?:${mot})\\s*(\\d+)`, "i"))?.[1];
+  const [s0, n0] = [numero("saison|s"), numero("[ée]pisodes?|[ée]p?")];
+  const devine = a.revoir === A_JOUR ? tous.at(-1) : tous.findLast(([s, n]) => s === s0 && (!n0 || n <= n0)) ?? tous[0];
+  const saison = el("select", { "aria-label": `Saison, ${o.titre}` }, ...[...new Set(tous.map(([s]) => s))].map((s) => new Option(`Saison ${s}`, s)));
+  const episode = el("select", { "aria-label": `Épisode, ${o.titre}` });
+  const remplir = () => episode.replaceChildren(...tous.filter(([s]) => s === +saison.value).map(([, n]) => new Option(`Épisode ${n}`, n)));
+  saison.value = devine[0];
+  remplir();
+  episode.value = devine[1];
+  saison.onchange = remplir;
+  const noter = () => {
+    const liste = tous.slice(0, tous.findIndex(([s, n]) => s === +saison.value && n === +episode.value) + 1);
+    cocher(o, liste, true, null);
+    dire(suivant(o.id) ? "C'est noté ✓" : `${o.titre} : tu es à jour ✓`, false, ["Annuler", () => cocher(o, liste, false)]);
+  };
+  return el("li", {}, titreSimple(o, a.ou_en ? `Tu avais noté : ${a.ou_en}` : a.revoir === A_JOUR ? "Tu attends la suite" : "Pas fini"),
+    el("div", { className: "place" }, saison, episode, el("button", { className: "fort", "aria-label": `Valider pour ${o.titre}`, onclick: noter }, "Valider")));
+}
+function sortie(o) {
+  const { prochain: p } = fiche(o.id);
+  const jour = jourDe(p.date), dans = Math.round((jour - jourDe(dateDuJour())) / JOUR);
+  const quand = dans === 0 ? "Aujourd'hui" : dans === 1 ? "Demain" : dans < 7 ? jour.toLocaleDateString("fr-FR", { weekday: "long" }) : dans < 60 ? `Dans ${dans} jours` : jour.getFullYear() === new Date().getFullYear() ? "" : String(jour.getFullYear());
+  return el("li", {}, el("time", { dateTime: p.date }, el("b", {}, jour.getDate()), jour.toLocaleDateString("fr-FR", { month: "short" })),
+    titreSimple(o, [p.saison ? nomEpisode([p.saison, p.episode]) : p.nom === o.titre ? "Film" : `Film : ${p.nom}`, quand && quand[0].toUpperCase() + quand.slice(1)].filter(Boolean).join(". ")), vignette(o));
+}
+
+let saisonOuverte = null; // sur la fiche affichée
+function ouvrirSaison(id, s) {
+  saisonOuverte = s ?? null;
+  if (s) lireSaisons([cleSaison(id, s)]);
+}
+/** Les épisodes d'une série, sur sa fiche. */
+function vueEpisodes(o) {
+  const { saisons } = fiche(o.id);
+  if (!suivi || !saisons?.length) return [];
+  const tous = diffuses(o.id);
+  const bloc = ([s, premier, nombre]) => {
+    const sortis = tous.filter(([x]) => x === s), faits = sortis.filter((e) => estVu(o.id, e)).length, ouverte = s === saisonOuverte;
+    const tete = el("button", { className: "saison", "aria-expanded": ouverte, onclick: () => { ouvrirSaison(o.id, ouverte ? null : s); afficher(); document.querySelector(`[data-coche="saison-${s}"]`)?.focus({ preventScroll: true }); } },
+      el("strong", {}, `Saison ${s}`), el("small", {}, sortis.length ? `${faits} sur ${sortis.length}` : "Pas encore sortie"), el("i", { style: `--fait:${sortis.length ? faits / sortis.length : 0}` }));
+    tete.dataset.coche = `saison-${s}`;
+    if (!ouverte) return el("li", {}, tete);
+    const complete = faits === sortis.length;
+    const tout = el("button", { onclick: () => cocher(o, sortis, !complete, null) }, complete ? "Tout décocher" : "Tout cocher");
+    tout.dataset.coche = `tout-${s}`;
+    return el("li", {}, tete, ...(sortis.length ? [tout] : []), el("ol", {}, ...Array.from({ length: nombre }, (_, i) => episode(o, tous, [s, premier + i], i < sortis.length))));
+  };
+  return [el("section", { id: "episodes" }, el("h3", {}, "Épisodes"),
+    ...(commence(o.id) || !tous.length ? [] : [el("button", { onclick: () => cocher(o, tous, true, null) }, "J'ai tout vu")]),
+    el("ul", {}, ...saisons.map(bloc)))];
+}
+function episode(o, tous, e, sorti) {
+  const vu = estVu(o.id, e), cle = [o.id, ...e].join("/");
+  const nom = el("strong", {}, detailEpisode(o.id, e)?.nom ?? `Épisode ${e[1]}`), date = el("small", {}, texteDate(o.id, e));
+  nom.dataset.noms = date.dataset.noms = cle;
+  date.dataset.date = "oui";
+  const basculer = () => {
+    cocher(o, [e], !vu);
+    const avant = tous.slice(0, tous.findIndex(([s, n]) => s === e[0] && n === e[1])).filter((x) => !estVu(o.id, x));
+    if (!vu && avant.length) dire("Vu ✓", false, [avant.length > 1 ? `Cocher aussi les ${avant.length} d'avant` : "Cocher aussi celui d'avant", () => cocher(o, avant, true, null)]);
+  };
+  const b = el("button", { className: "episode", disabled: !sorti, "aria-pressed": vu, onclick: basculer }, el("b", {}, e[1]), el("span", {}, nom, date), el("span", { className: "coche" }, icone("haut")));
+  b.dataset.coche = `episode-${cle}`;
+  return el("li", {}, b);
 }
 
 // --- Regarder avec… : trois titres par catégorie, d'après les classements réunis des personnes présentes ---
@@ -1043,6 +1295,8 @@ async function entrer(id) {
   oeuvres.clear();
   avis.clear();
   envies.clear();
+  vus.clear();
+  suivi = false;
   brouillons.clear();
   aRanger.clear();
   conseils.clear();
