@@ -81,8 +81,11 @@ async function envoyerOrdre() {
       [type] = aRanger;
       aRanger.delete(type);
       lire(await base.rpc("classer", { p_oeuvres: classes(type).map((a) => a.oeuvre) }));
+      conseils.delete(type); // ils dépendent du classement
+      epuisees.delete(type);
     }
     dire("Enregistré ✓");
+    if (ici.vue === DECOUVRIR && !ici.ecran) chargerConseils(ici.type);
   } catch (e) {
     console.error(e);
     aRanger.add(type);
@@ -466,6 +469,11 @@ const affiner = el("button", { onclick: () => modifier(aAffiner().oeuvre) }, "Af
 scene.append(
   el("div", { id: "lueur", "aria-hidden": "true" }), el("div", { className: "tete" }, affiner, listeEnvies), pile, bilan,
   el("div", { className: "gestes" }, ...Object.entries(SENS).map(([sens, s]) => el("button", { className: sens, onclick: () => lancer(sens) }, icone(sens), s.texte))));
+// Sur iPhone, la page descend avec le doigt malgré touch-action. On l'en empêche, sauf pour lire un résumé plus long que la carte.
+scene.addEventListener("touchmove", (e) => {
+  const texte = e.target.closest(".retournee .verso");
+  if (e.cancelable && !(texte?.scrollHeight > texte?.clientHeight)) e.preventDefault();
+}, { passive: false });
 /** Mon titre le mieux classé qui n'a pas encore répondu aux questions utiles aux conseils. */
 const aAffiner = () => classes(ici.type).find((a) => !Object.keys(a.gouts ?? {}).length);
 

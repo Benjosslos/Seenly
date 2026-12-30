@@ -145,7 +145,7 @@ h4{display:flex;justify-content:space-between;gap:.8rem;margin-bottom:.3rem;font
 
 /* À découvrir : les cartes */
 [data-ecran=decouvrir] #toile{display:none}
-[data-ecran=decouvrir]{overscroll-behavior:none}
+html:has([data-ecran=decouvrir]){overscroll-behavior:none}
 [data-ecran=decouvrir] main{display:flex;flex-direction:column;height:calc(100dvh - 4.4rem - var(--bas));padding-top:calc(var(--haut) + 4rem)}
 [data-ecran=decouvrir] #appli{padding-bottom:0;overflow:clip}
 [data-ecran=decouvrir] #volet{flex:1;min-height:0;padding:0;display:block}
@@ -181,6 +181,8 @@ h4{display:flex;justify-content:space-between;gap:.8rem;margin-bottom:.3rem;font
 .verso h2{font-size:2.4rem}
 .verso dl{grid-template-columns:6.4rem minmax(0,1fr)}
 .retournee{touch-action:pan-y}
+.retournee .recto{pointer-events:none} /* sinon le doigt touche l'affiche cachée, et le résumé ne défile pas */
+.verso{overscroll-behavior:contain}
 .tampon{--teinte:var(--ampoule);position:absolute;z-index:3;padding:.1em .28em .06em;border-radius:.12em;background:var(--teinte);color:var(--nuit);font:400 clamp(1.8rem,17cqw,3.6rem)/1 var(--titre);white-space:nowrap;opacity:0;pointer-events:none}
 .tampon.droite{left:7%;top:8%;rotate:-9deg}
 .tampon.gauche{--teinte:var(--rouge);color:#fff;right:7%;top:8%;rotate:9deg}
