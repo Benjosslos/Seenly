@@ -146,6 +146,7 @@ const ICONES = {
   amis: '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c0-3.900 2.900-6 6.500-6s6.500 2.100 6.500 6M15.500 4.900a3.500 3.500 0 0 1 0 6.200M18 14.700c2.200.8 3.500 2.600 3.500 5.300"/>',
   ensemble: '<path d="M5 13V7.500a2.500 2.500 0 0 1 5 0V13M14 13V7.500a2.500 2.500 0 0 1 5 0V13M3 11v7h18v-7M12 11v7M3 14.500h18"/>',
   loupe: '<circle cx="10.500" cy="10.500" r="6.500"/><path d="m15.500 15.500 5 5"/>', lecture: '<path d="M8 5.500v13l10.500-6.500z"/>',
+  son: '<path d="M4 9.500v5h3.500l5 4v-13l-5 4zM16 9a4 4 0 0 1 0 6M18.500 6.500a7.500 7.500 0 0 1 0 11"/>', muet: '<path d="M4 9.500v5h3.500l5 4v-13l-5 4zM16.500 9.500l5 5M21.500 9.500l-5 5"/>',
   poignee: '<path d="M5 9h14M5 15h14"/>', crayon: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
   droite: '<path d="M12 5v14M5 12h14"/>', gauche: '<path d="m6 6 12 12M18 6 6 18"/>', haut: '<path d="m5 12.500 4.500 4.500L19 7.500"/>', bas: '<path d="M9 9.200a3.200 3.200 0 1 1 4.700 2.800c-1.100.6-1.700 1.200-1.700 2.500M12 18.500v.1"/>',
 };
@@ -372,7 +373,7 @@ function presenter(f) {
 }
 function boutonBande(f) {
   const image = el("span", { className: "image" }, photo(f.fond ?? f.affiche, 780));
-  return survolerImage(el("button", { className: "bande", onclick: () => projeterBande(f) }, image, el("span", {}, icone("lecture"), "Bande-annonce")), image, f.bande);
+  return survolerImage(el("button", { className: "bande", onclick: () => projeterBande(f) }, image, el("span", {}, icone("lecture"), "Bande-annonce")), large.matches ? $("toile") : image, f.bande);
 }
 function vuePersonnes({ personnes = [] }) {
   if (!personnes.length) return [];
@@ -390,85 +391,161 @@ function projeterBande(f) {
 }
 document.body.append(el("dialog", { id: "bande", "aria-label": "Bande-annonce", onclose: () => $("bande").replaceChildren(), onclick: (e) => e.target === e.currentTarget && e.target.close() }));
 
-// --- Extraits : la souris reste sur un titre, sa bande-annonce tourne quelques secondes, sans le son ---
+// --- Extraits : la souris reste sur un titre, sa bande-annonce tourne quelques secondes ---
 
 const souris = matchMedia("(hover:hover) and (pointer:fine)"); // pas au doigt : rien à survoler
 const YOUTUBE = "https://www.youtube-nocookie.com";
-const [ATTENTE_EXTRAIT, DUREE_EXTRAIT, DEBUT_EXTRAIT] = [900, 25000, 10]; // ms, ms, secondes sautées : les logos des studios
-// Choix gardé sur cet appareil. Sans choix : éteint si l'ordinateur demande moins d'animations ou de données.
-const EXTRAITS = "seenly-extraits";
-const extraitsVoulus = () => (localStorage.getItem(EXTRAITS) ?? (calme.matches || navigator.connection?.saveData ? "non" : "oui")) === "oui";
-$("extraits").parentElement.hidden = !souris.matches;
-$("extraits").checked = extraitsVoulus();
-$("extraits").onchange = (e) => localStorage.setItem(EXTRAITS, e.target.checked ? "oui" : "non");
-let extrait = null; // { source : élément survolé, cadre : où joue la vidéo, minuteries, boite }
+const [REPOS_SOURIS, MASQUE, PATIENCE, DUREE_EXTRAIT] = [350, 700, 7000, 25000]; // ms ; masque : le temps que les logos de YouTube s'effacent
+let extrait = null; // { source : élément survolé, cadre : où joue la vidéo, minuteries, lecteur, cle, joue, lance }
+const DEBUT_EXTRAIT = 10; // secondes sautées : les logos des studios
+/** Réglages gardés sur cet appareil, et cases à cocher dans le compte. */
+const reglage = (cle, defaut) => ({ get oui() { return (localStorage.getItem(cle) ?? (defaut() ? "oui" : "non")) === "oui"; }, set oui(v) { localStorage.setItem(cle, v ? "oui" : "non"); } });
+const extraits = reglage("seenly-extraits", () => !calme.matches && !navigator.connection?.saveData);
+const son = reglage("seenly-son", () => true);
+const caseExtraits = el("input", { type: "checkbox", checked: extraits.oui, onchange: (e) => (extraits.oui = e.target.checked) });
+const caseSon = el("input", { type: "checkbox", checked: son.oui, onchange: (e) => reglerSon(e.target.checked) });
+if (souris.matches) $("sortir").before(el("label", {}, caseExtraits, "Extraits vidéo au survol"), el("label", {}, caseSon, "Avec le son"));
+const boutonSon = el("button", { id: "son", onclick: () => reglerSon(!extrait?.sonore) });
+const noteExtrait = el("p", { id: "note-extrait", role: "status" });
+$("toile").append(boutonSon, noteExtrait);
+function reglerSon(oui) {
+  son.oui = caseSon.checked = oui;
+  if (extrait?.lance) oui ? monterSon(extrait) : couperSon(extrait);
+}
+/** Le bouton dit ce qu'on entend vraiment : le navigateur peut refuser le son. */
+function noterSon(e, sonore) {
+  e.sonore = sonore;
+  boutonSon.replaceChildren(icone(sonore ? "son" : "muet"));
+  boutonSon.ariaLabel = sonore ? "Couper le son" : "Mettre le son";
+}
+function couperSon(e) {
+  noterSon(e, false);
+  ordonner(e.lecteur, "mute");
+}
+
+// Un lecteur YouTube met une à deux secondes à se préparer. La toile et la carte agrandie gardent donc le leur, prêt pour le titre suivant.
+const lecteurs = new Set(); // { cadre, boite, video, pret, cle : vidéo chargée, voulue : à lancer dès qu'il est prêt }
+const envoyer = (l, message) => l.video.contentWindow?.postMessage(JSON.stringify({ ...message, id: 1, channel: "widget" }), YOUTUBE);
+const ordonner = (l, func, ...args) => l.pret && envoyer(l, { event: "command", func, args });
+const garde = (cadre) => cadre === $("toile") || cadre === $("ecran-apercu");
+function preparerLecteur(cadre, cle) {
+  if (cadre.lecteur) return cadre.lecteur;
+  const video = el("iframe", { title: "Extrait", tabIndex: -1, allow: "autoplay; encrypted-media", referrerPolicy: "strict-origin-when-cross-origin",
+    src: `${YOUTUBE}/embed/${encodeURIComponent(cle)}?${new URLSearchParams({ mute: 1, controls: 0, start: DEBUT_EXTRAIT, playsinline: 1, rel: 0, disablekb: 1, fs: 0, iv_load_policy: 3, enablejsapi: 1, origin: location.origin })}` });
+  const l = (cadre.lecteur = { cadre, video, boite: el("div", { className: "extrait", inert: true, "aria-hidden": "true" }, video), pret: false });
+  lecteurs.add(l);
+  cadre.append(l.boite);
+  // Il ne parle qu'à qui s'est présenté, et il n'écoute pas tout de suite.
+  const saluer = () => {
+    if (l.pret || !l.boite.isConnected) return;
+    envoyer(l, { event: "listening" });
+    setTimeout(saluer, 150);
+  };
+  video.onload = saluer;
+  return l;
+}
+function lancerVideo(l, cle) {
+  l.voulue = cle;
+  if (!l.pret) return;
+  ordonner(l, "mute");
+  ordonner(l, "loadVideoById", { videoId: cle, startSeconds: DEBUT_EXTRAIT });
+  l.cle = cle;
+}
+
 function arreterExtrait() {
+  noteExtrait.textContent = "";
   if (!extrait) return;
-  extrait.minuteries.forEach(clearTimeout);
-  extrait.boite?.remove();
+  const { minuteries, lecteur: l, cadre } = extrait;
   extrait = null;
+  minuteries.forEach(clearTimeout);
+  $("toile").classList.remove("joue");
+  if (l) {
+    l.boite.classList.remove("lance"); // cachée d'abord : YouTube affiche un logo en pause
+    l.voulue = null;
+    ordonner(l, "mute");
+    ordonner(l, "pauseVideo");
+    if (!garde(cadre)) {
+      l.boite.remove();
+      lecteurs.delete(l);
+      delete cadre.lecteur;
+    }
+  }
   $("apercu").hidden = true;
 }
 /** `trouver` : renvoie la clé YouTube, tout de suite ou plus tard. `preparer` : appelé quand la souris est restée assez longtemps. */
 function attendreExtrait(source, cadre, trouver, preparer) {
-  if (!souris.matches || !extraitsVoulus()) return;
+  if (!souris.matches || !extraits.oui) return;
   arreterExtrait();
   const e = (extrait = { source, cadre, minuteries: [] });
   e.minuteries.push(setTimeout(async () => {
     preparer?.();
     const cle = await trouver();
-    if (cle && extrait === e) jouerExtrait(e, cle);
-  }, ATTENTE_EXTRAIT));
+    if (extrait !== e) return;
+    if (!cle) return noter(e, "Pas de bande-annonce pour ce titre");
+    e.cle = cle;
+    e.lecteur = preparerLecteur(cadre, cle);
+    lancerVideo(e.lecteur, cle);
+    e.minuteries.push(setTimeout(() => e.lance || noter(e, "L'extrait n'a pas démarré"), PATIENCE));
+  }, REPOS_SOURIS));
 }
-function jouerExtrait(e, cle) {
-  const video = el("iframe", { title: "Extrait", tabIndex: -1, allow: "autoplay; encrypted-media", referrerPolicy: "strict-origin-when-cross-origin",
-    src: `${YOUTUBE}/embed/${encodeURIComponent(cle)}?${new URLSearchParams({ autoplay: 1, mute: 1, controls: 0, start: DEBUT_EXTRAIT, playsinline: 1, rel: 0, disablekb: 1, fs: 0, iv_load_policy: 3, enablejsapi: 1, origin: location.origin })}` });
-  e.boite = el("div", { className: "extrait", inert: true, "aria-hidden": "true" }, video);
-  e.video = video;
-  e.cadre.append(e.boite);
-  // Le lecteur ne parle qu'à qui s'est présenté, et il n'écoute pas tout de suite.
-  const saluer = () => {
-    if (extrait !== e || e.pret) return;
-    direAuLecteur(e, { event: "listening" });
-    e.minuteries.push(setTimeout(saluer, 250));
-  };
-  video.onload = saluer;
+function noter(e, texte) {
+  arreterExtrait();
+  if (e.cadre === $("toile")) noteExtrait.textContent = texte;
 }
-const direAuLecteur = (e, message) => e.video.contentWindow?.postMessage(JSON.stringify({ ...message, id: 1, channel: "widget" }), YOUTUBE);
 /** L'image reste tant que la vidéo n'a pas vraiment démarré, et revient à la fin ou en cas d'erreur. */
 addEventListener("message", ({ origin, source, data }) => {
-  const e = extrait;
-  if (origin !== YOUTUBE || !e?.video || source !== e.video.contentWindow) return;
+  if (origin !== YOUTUBE) return;
+  const l = [...lecteurs].find((x) => x.video.contentWindow === source);
+  if (!l) return;
   let m;
   try { m = JSON.parse(data); } catch { return; }
-  if (!e.pret && ["initialDelivery", "onReady", "alreadyInitialized"].includes(m.event)) {
-    e.pret = true;
-    direAuLecteur(e, { event: "command", func: "addEventListener", args: ["onStateChange"] });
-    direAuLecteur(e, { event: "command", func: "mute", args: [] });
-    direAuLecteur(e, { event: "command", func: "playVideo", args: [] });
-    e.minuteries.push(setTimeout(montrerExtrait, 3000, e)); // le signal de départ n'est pas venu : montrer quand même
+  if (!l.pret && ["initialDelivery", "onReady", "alreadyInitialized"].includes(m.event)) {
+    l.pret = true;
+    ordonner(l, "addEventListener", "onStateChange");
+    ordonner(l, "addEventListener", "onError");
+    if (l.voulue) lancerVideo(l, l.voulue);
   }
+  const e = extrait;
+  if (e?.lecteur !== l || l.cle !== e.cle) return;
   const etat = m.event === "onStateChange" ? m.info : m.info?.playerState;
-  if (m.event === "onError" || etat === 0) finirExtrait(e);
-  else if (etat === 1 || m.info?.currentTime > DEBUT_EXTRAIT + 0.2) montrerExtrait(e, 500);
+  if (m.event === "onError") return noter(e, "YouTube bloque l'extrait de ce titre");
+  if (etat === 0) return finirExtrait(e);
+  if (etat === 2 && e.sonore) { // le navigateur refuse le son tant qu'on n'a pas cliqué dans la page
+    couperSon(e);
+    ordonner(l, "playVideo");
+  } else if (etat === 3 || etat === -1) e.neuve = true; // la vidéo demandée se charge : un « lecture » reçu avant parlait de la précédente
+  else if (etat === 1 && !e.joue && e.neuve) {
+    e.joue = true;
+    e.minuteries.push(setTimeout(montrerExtrait, MASQUE, e), setTimeout(finirExtrait, DUREE_EXTRAIT, e));
+  }
 });
-function montrerExtrait(e, delai = 0) {
-  if (e.lance) return;
+function montrerExtrait(e) {
   e.lance = true;
-  e.minuteries.push(setTimeout(() => e.boite.classList.add("lance"), delai), setTimeout(finirExtrait, DUREE_EXTRAIT, e));
+  e.lecteur.boite.classList.add("lance");
+  if (e.cadre === $("toile")) e.cadre.classList.add("joue");
+  noterSon(e, false);
+  if (son.oui) monterSon(e);
+}
+/** Le son monte en une seconde, sans surprise. */
+function monterSon(e) {
+  if (navigator.userActivation?.hasBeenActive === false) return;
+  ordonner(e.lecteur, "setVolume", 0);
+  ordonner(e.lecteur, "unMute");
+  noterSon(e, true);
+  for (let n = 1; n <= 6; n++) e.minuteries.push(setTimeout(() => extrait === e && e.sonore && ordonner(e.lecteur, "setVolume", n * 10), n * 160));
 }
 function finirExtrait(e) {
-  e.lance = true; // ne plus la montrer
-  e.boite.classList.remove("lance");
-  e.minuteries.push(setTimeout(() => e.boite.remove(), 700));
+  if (extrait !== e) return;
+  ordonner(e.lecteur, "mute");
+  e.lecteur.boite.animate([{ opacity: 1 }, { opacity: 0 }], { duration: e.lance ? 600 : 0 }).finished.then(() => extrait === e && arreterExtrait(), () => {});
 }
 /** Ligne du classement ou ticket : l'extrait passe sur la toile. Il continue si la souris va le regarder. */
 function survolerLigne(ligne, o) {
   projeterOeuvre(o);
   attendreExtrait(ligne, $("toile"), () => fiche(o.id).bande);
-  ligne.onmouseleave = () => extrait?.source === ligne && !extrait.video && arreterExtrait();
+  ligne.onmouseleave = () => extrait?.source === ligne && !extrait.lecteur && arreterExtrait();
 }
-$("toile").onmouseenter = () => extrait?.cadre !== $("toile") && $("toile").bande && attendreExtrait($("toile"), $("toile"), () => $("toile").bande);
+$("toile").onmouseenter = () => extrait?.cadre !== $("toile") && $("toile").dataset.image && attendreExtrait($("toile"), $("toile"), () => $("toile").bande);
 $("toile").onmouseleave = () => extrait?.source === $("toile") && arreterExtrait();
 /** L'extrait joue dans l'image même. */
 function survolerImage(image, cadre, bande) {
@@ -484,7 +561,8 @@ function survolerAffiche(affiche, titre, trouver) {
       f = await trouver();
       if (extrait?.source !== affiche || !f?.bande) return;
       const place = affiche.getBoundingClientRect(), carte = $("apercu");
-      $("ecran-apercu").replaceChildren(photo(f.fond ?? f.affiche, 780), ...(extrait.boite ? [extrait.boite] : []));
+      $("ecran-apercu").querySelector(":scope > :is(img,.sans-image)")?.remove(); // sans toucher au lecteur : déplacé, il repartirait de zéro
+      $("ecran-apercu").prepend(photo(f.fond ?? f.affiche, 780));
       $("titre-apercu").replaceChildren(el("strong", {}, titre), el("small", {}, generique(f)));
       carte.hidden = false;
       const garder = (x, taille, total) => Math.max(12, Math.min(x, total - taille - 12));
@@ -1644,6 +1722,7 @@ async function ouvrir() {
   $("toile").querySelector(".nette")?.animate([{ scale: 1.2 }, { scale: 1 }], { duration: calme.matches ? 0 : 2800, easing: "cubic-bezier(.2,.7,.2,1)" });
   await lever(1, "#appli h1", "#toile .legende > *, #onglets, #chercher, #attente, #vide, #classement .oeuvre:nth-child(-n+9), #vues button");
   chargerPlateformes();
+  if (souris.matches && extraits.oui && large.matches && $("toile").bande) preparerLecteur($("toile"), $("toile").bande);
 }
 /** Ouvre le rideau, puis les éléments `suite` montent l'un après l'autre. */
 async function lever(cible, titre, suite, couleur = document.body.style.getPropertyValue("--lum")) {

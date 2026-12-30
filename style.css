@@ -198,9 +198,13 @@ time b{display:block;font:400 2.3rem/1 var(--titre);color:var(--toile)}
 .manuel{display:grid;gap:.6rem;max-width:36rem}
 
 /* Extraits au survol. Agrandis d'un tiers : beaucoup de bandes-annonces ont des bandes noires. */
-.extrait{position:absolute;inset:0;overflow:hidden;container-type:size;pointer-events:none;opacity:0;transition:opacity .6s}
-.extrait.lance{opacity:1}
+.extrait{position:absolute;inset:0;overflow:hidden;container-type:size;pointer-events:none;opacity:0}
+.extrait.lance{opacity:1;transition:opacity .5s}
 .extrait iframe{position:absolute;left:50%;top:50%;width:max(100cqw,177.8cqh);height:max(100cqh,56.25cqw);border:0;transform:translate(-50%,-50%) scale(1.34)}
+#son,#note-extrait{position:absolute;z-index:3;right:3.6rem;bottom:3rem}
+#son{display:none;place-items:center;width:2.9rem;padding:0;border-radius:50%;background:#170a0ecc}
+.joue #son{display:grid}
+#note-extrait{font-size:.9rem;color:var(--brume)}
 .recto .extrait{inset:0 0 auto;aspect-ratio:16/9}
 #apercu{position:fixed;z-index:22;width:23rem;overflow:hidden;pointer-events:none;border-radius:.6rem;background:#2b151a;box-shadow:0 1.4rem 3.5rem #000c}
 #ecran-apercu{position:relative;aspect-ratio:16/9;overflow:hidden;background:#000}
