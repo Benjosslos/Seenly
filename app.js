@@ -31,6 +31,7 @@ const lire = ({ data, error }) => {
 };
 
 const lienPerime = location.hash.includes("error_code="); // à lire avant que Supabase ne nettoie l'adresse
+const INVITATION = new URLSearchParams(location.search).get("invitation"); // mot secret, vérifié par invitation.sql
 const base = window.supabase?.createClient(ADRESSE, CLE);
 
 let moi; // identifiant du membre connecté, null si personne
@@ -260,7 +261,7 @@ $("connexion").onsubmit = async (evenement) => {
   info("Envoi…");
   const { error } = await base.auth.signInWithOtp({
     email,
-    options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname },
+    options: { shouldCreateUser: !!INVITATION, data: { invitation: INVITATION }, emailRedirectTo: location.origin + location.pathname },
   });
   bouton.disabled = false;
   if (error) console.error(error);
@@ -271,7 +272,8 @@ $("connexion").onsubmit = async (evenement) => {
     $("code").focus();
     info("E-mail envoyé. Tape le code qu'il contient. Regarde aussi dans les spams.");
   } else if (error.status === 429) info("Trop de demandes. Attends un peu avant de réessayer.");
-  else if (["otp_disabled", "signup_disabled", "email_address_not_authorized"].includes(error.code)) info("Cette adresse n'est pas invitée.");
+  else if (error.status === 403) info("Ce lien d'invitation n'est plus valable. Demande le nouveau à la personne qui t'invite.");
+  else if (["otp_disabled", "signup_disabled", "email_address_not_authorized"].includes(error.code)) info("Cette adresse n'a pas encore de compte. Ouvre d'abord ton lien d'invitation.");
   else info("Envoi impossible. Vérifie ta connexion et réessaie.");
 };
 $("verification").onsubmit = async (evenement) => {
@@ -324,7 +326,7 @@ async function entrer(id) {
   $("verification").hidden = !attendu;
   if (attendu) $("email").value = attendu;
   $("code").value = "";
-  if (id === null) return info(lienPerime ? "Ce lien a expiré ou a déjà servi. Demandes-en un nouveau." : "");
+  if (id === null) return info(lienPerime ? "Ce lien a expiré ou a déjà servi. Demandes-en un nouveau." : INVITATION && !attendu ? "Bienvenue ! Tape ton adresse e-mail pour créer ton compte." : "");
   try {
     info("Ouverture…");
     const membre = lire(await base.from("membres").select("pseudo").eq("id", id).maybeSingle());
