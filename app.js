@@ -407,13 +407,18 @@ const DEBUT_EXTRAIT = 10; // secondes sautées : les logos des studios
 /** Réglages gardés sur cet appareil, et cases à cocher dans le compte. */
 const reglage = (cle, defaut) => ({ get oui() { return (localStorage.getItem(cle) ?? (defaut() ? "oui" : "non")) === "oui"; }, set oui(v) { localStorage.setItem(cle, v ? "oui" : "non"); } });
 const extraits = reglage("seenly-extraits", () => !calme.matches && !navigator.connection?.saveData);
-const son = reglage("seenly-son", () => true);
+const son = reglage("seenly-avec-son", () => true);
+let sonRefuse = false; // par le navigateur, sur cette page : ne plus insister sans un geste
 const caseExtraits = el("input", { type: "checkbox", checked: extraits.oui, onchange: (e) => (extraits.oui = e.target.checked) });
 const caseSon = el("input", { type: "checkbox", checked: son.oui, onchange: (e) => reglerSon(e.target.checked) });
-$("sortir").before(el("label", {}, caseExtraits, "Extraits vidéo"), ...(souris.matches ? [el("label", {}, caseSon, "Avec le son")] : []));
+$("sortir").before(el("label", {}, caseExtraits, "Extraits vidéo"), el("label", {}, caseSon, "Avec le son"));
 const boutonSon = el("button", { id: "son", onclick: () => reglerSon(!extrait?.sonore) });
 const noteExtrait = el("p", { id: "note-extrait", role: "status" });
 $("toile").append(boutonSon, noteExtrait);
+/** Le navigateur attend un geste dans la page pour laisser passer le son : le premier suffit. */
+addEventListener("click", ({ target }) => {
+  if (extrait?.joue && extrait.lance && !extrait.sonore && !sonRefuse && son.oui && !boutonSon.contains(target)) monterSon(extrait);
+});
 function reglerSon(oui) {
   son.oui = caseSon.checked = oui;
   if (extrait?.lance) oui ? monterSon(extrait) : couperSon(extrait);
@@ -533,8 +538,11 @@ addEventListener("message", ({ origin, source, data }) => {
   if (m.event === "onError") return noter(e, "YouTube bloque l'extrait de ce titre");
   if (etat === 0) return finirExtrait(e);
   if (etat === 2 && e.sonore) { // le navigateur refuse le son tant qu'on n'a pas cliqué dans la page
+    sonRefuse = true;
     couperSon(e);
     ordonner(l, "playVideo");
+    decadrer(l); // il remontre ses commandes en repartant
+    e.minuteries.push(setTimeout(() => l.boite.classList.remove("decadre"), COMMANDES));
   } else if (etat === 3 || etat === -1) e.neuve = true; // la vidéo demandée se charge : un « lecture » reçu avant parlait de la précédente
   if (etat !== undefined) e.etat = etat;
   if (!e.joue && e.neuve && (etat === 1 || m.info?.currentTime > DEBUT_EXTRAIT + 0.2)) {
@@ -543,7 +551,7 @@ addEventListener("message", ({ origin, source, data }) => {
     l.boite.classList.remove("incertain");
     decadrer(l);
     e.minuteries.push(setTimeout(() => l.boite.classList.remove("decadre"), COMMANDES), setTimeout(montrerExtrait, MASQUE, e), setTimeout(finirExtrait, DUREE_EXTRAIT, e));
-    if (e.lance && souris.matches && son.oui) monterSon(e);
+    if (e.lance && son.oui && !sonRefuse) monterSon(e);
   }
 });
 /** Le centre de la vidéo passe juste hors du cadre, à gauche. Zoome si elle n'est pas assez large pour ça. */
@@ -563,7 +571,7 @@ function montrerExtrait(e) {
   if (!e.joue && !souris.matches) e.lecteur.boite.inert = false; // téléphone qui refuse de démarrer seul (économie d'énergie) : un doigt sur la vidéo suffit
   if (e.cadre === $("toile")) e.cadre.classList.add("joue");
   noterSon(e, false);
-  if (e.joue && souris.matches && son.oui) monterSon(e); // au doigt : seulement avec le bouton
+  if (e.joue && son.oui && !sonRefuse) monterSon(e);
 }
 /** Le son monte en une seconde, sans surprise. */
 function monterSon(e) {
