@@ -1520,7 +1520,11 @@ async function chargerNouvelles() {
     for (const e of episodes) noter(e, e.vu_le).episodes.push([e.saison, e.episode]);
     for (const a of ajouts) noter(a, a.ajoute_le).avis = a;
     for (const a of donnes) Object.assign(noter(a, a.donne_le), { avis: a, donne: true });
-    nouvelles = [...groupes.values()].sort((a, b) => b.quand.localeCompare(a.quand));
+    const vues = [...groupes.values()].sort((a, b) => b.quand.localeCompare(a.quand)), rangs = new Map(); // « membre/œuvre » → place
+    for (const a of vues.length ? lire(await base.from("avis").select("membre, oeuvre, place").neq("membre", moi).not("place", "is", null).in("oeuvre", [...new Set(vues.map((n) => n.o.id))])) : []) rangs.set(`${a.membre}/${a.oeuvre}`, a.place);
+    if (pour !== moi) return;
+    for (const n of vues) n.place = rangs.get(`${n.membre}/${n.o.id}`);
+    nouvelles = vues;
   } catch (e) {
     console.error(e);
     if (pour !== moi) return;
@@ -1543,14 +1547,14 @@ function vueNouvelles() {
     repere = lues();
     localStorage.setItem(FIL(), nouvelles[0].quand);
   }
-  return partie(el("ul", { className: "fil" }, ...nouvelles.slice(0, montrees).map(({ membre, o, quand, episodes, avis: a, donne }) => {
+  return partie(el("ul", { className: "fil" }, ...nouvelles.slice(0, montrees).map(({ membre, o, quand, episodes, avis: a, donne, place }) => {
     const ouvrirTitre = () => aller({ ecran: FICHE, id: o.id });
     return el("li", { className: quand > repere ? "neuve" : "" },
       el("button", { className: "image", tabIndex: -1, "aria-hidden": "true", onclick: ouvrirTitre }, vignette(o)),
       el("div", {},
         el("p", {}, el("button", { className: "lien", onclick: () => ouvrirAmi(membre) }, pseudoDe(membre)),
           donne ? " a donné son avis sur " : episodes.length ? " a regardé " : " a ajouté ", el("button", { className: "lien", onclick: ouvrirTitre }, o.titre)),
-        el("small", {}, [ilYA(quand), episodes.length && resumerVus(episodes, o.id), a?.place && `N° ${a.place} de ses ${o.type.toLowerCase()}`].filter(Boolean).join(". ")),
+        el("small", {}, [ilYA(quand), episodes.length && resumerVus(episodes, o.id), place ? `N° ${place} de ses ${o.type.toLowerCase()}` : "Pas encore classé"].filter(Boolean).join(". ")),
         ...(donne && a.note ? [el("blockquote", {}, a.note)] : donne && a.forts.length ? [el("small", {}, `Le plus plu : ${a.forts.join(", ").toLowerCase()}`)] : [])));
   })),
     ...(nouvelles.length > montrees ? [el("button", { onclick: () => {
@@ -1584,17 +1588,21 @@ function vueAmi() {
   return [
     el("div", { className: "parties", role: "group", "aria-label": "Afficher" }, ...noms.map((p, i) => el("button", { "aria-pressed": p === partie, onclick: choisir({ partie: p }, i) }, p))),
     ...(partie === "Historique" ? [] : [el("div", { className: "types", role: "group", "aria-label": "Catégorie" }, ...TYPES.map((t, i) => el("button", { "aria-pressed": t === type, onclick: choisir({ type: t }, noms.length + i) }, t)))]),
-    PARTIES[partie](partie === "Historique" ? d : siens),
+    PARTIES[partie](partie === "Historique" ? d : siens, d),
   ];
 }
-function classementAmi(siens) {
+function classementAmi(siens, d) {
   const places = siens.filter((a) => a.place);
-  if (!places.length) return el("p", {}, `${nomAmi()} n'a encore rien classé ici.`);
-  return el("ol", { className: "sien" }, ...places.map((a, i) => {
-    const o = oeuvres.get(a.oeuvre), mienne = avis.get(o.id);
-    return el("li", { className: "oeuvre" }, el("b", {}, i + 1), vignette(o),
-      titreSimple(o, mienne?.place ? `Toi : n° ${mienne.place}` : mienne ? "Dans ta liste, à placer" : envies.get(o.id)?.refus === false ? "Dans tes « Pourquoi pas »" : "Pas dans ta liste"));
-  }));
+  const aClasser = [...new Set([...siens.filter((a) => !a.place), ...d.episodes].map((x) => x.oeuvre))].map((id) => oeuvres.get(id))
+    .filter((o) => o?.type === choixAmi.type && !places.some((a) => a.oeuvre === o.id));
+  const chezMoi = (o) => {
+    const mienne = avis.get(o.id);
+    return titreSimple(o, mienne?.place ? `Toi : n° ${mienne.place}` : mienne ? "Dans ta liste, à placer" : envies.get(o.id)?.refus === false ? "Dans tes « Pourquoi pas »" : "Pas dans ta liste");
+  };
+  return el("div", {},
+    places.length ? el("ol", { className: "sien" }, ...places.map((a, i) => el("li", { className: "oeuvre" }, el("b", {}, i + 1), vignette(oeuvres.get(a.oeuvre)), chezMoi(oeuvres.get(a.oeuvre)))))
+      : el("p", {}, `${nomAmi()} n'a encore rien classé ici.`),
+    ...(aClasser.length ? [el("section", { className: "a-classer" }, el("h3", {}, "Pas encore classés"), el("ul", { className: "sien" }, ...aClasser.map((o) => el("li", { className: "oeuvre" }, vignette(o), chezMoi(o)))))] : []));
 }
 function avisAmi(siens) {
   const remplis = siens.map((a) => [a, lignesAvis(a).filter(([question]) => question !== "Commentaire")]).filter(([a, lignes]) => a.note || lignes.length);

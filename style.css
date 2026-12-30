@@ -303,6 +303,7 @@ time b{display:block;font:400 2.3rem/1 var(--titre);color:var(--toile)}
 .types [aria-pressed=true]{color:var(--toile);border-color:var(--rouge)}
 .sien{margin:0 -.5rem}
 .sien .oeuvre{flex-wrap:nowrap}
+.a-classer{margin-top:2.2rem}
 .critiques{display:grid;gap:1.8rem}
 .critiques>li{display:grid;grid-template-columns:3.1rem minmax(0,1fr);gap:.9rem;align-items:start}
 .critiques .nom{width:100%;padding-top:0}
