@@ -33,9 +33,9 @@ test("met à jour les titres périmés, garde le numéro connu, comprend « (198
   t.mock.method(console, "error", () => {});
   const appels = reseau(t, {
     "https://base/rest/v1/oeuvres": [
-      { id: 1, type: "Films", titre: "Récent", plateformes: { genre: "movie", tmdb: 1, maj: new Date().toISOString(), v: 3 } },
-      { id: 6, type: "Séries", titre: "Épisode loin", plateformes: { genre: "tv", tmdb: 6, maj: dans(-2), v: 3, prochain: dans(30) } },
-      { id: 7, type: "Séries", titre: "Épisode demain", plateformes: { genre: "tv", tmdb: 77, maj: dans(-2), v: 3, prochain: dans(1) } },
+      { id: 1, type: "Films", titre: "Récent", plateformes: { genre: "movie", tmdb: 1, maj: new Date().toISOString(), v: 4 } },
+      { id: 6, type: "Séries", titre: "Épisode loin", plateformes: { genre: "tv", tmdb: 6, maj: dans(-2), v: 4, prochain: dans(30) } },
+      { id: 7, type: "Séries", titre: "Épisode demain", plateformes: { genre: "tv", tmdb: 77, maj: dans(-2), v: 4, prochain: dans(1) } },
       { id: 8, type: "Films", titre: "Ancienne version", plateformes: { genre: "movie", tmdb: 88, maj: new Date().toISOString(), v: 1 } },
       { id: 2, type: "Films", titre: "Connu", plateformes: { genre: "movie", tmdb: 22, maj: "1970-01-01T00:00:00+00:00" } },
       { id: 3, type: "Films", titre: "Dune (1984)", plateformes: null },
@@ -140,14 +140,17 @@ test("films : date de sortie en France, bande-annonce française et officielle d
 
 test("saga : le film à venir est annoncé, une bande-annonce retirée de YouTube est passée", async (t) => {
   reseau(t, {
-    "https://api.themoviedb.org/3/movie/1/watch": { results: {} },
     "https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v=morte": new Response("", { status: 404 }),
     "https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v=vive": {},
-    "https://api.themoviedb.org/3/movie/1": { title: "Un", release_date: "2001-01-01", belongs_to_collection: { id: 9 }, ...FR(), videos: { results: ["morte", "vive"].map((key, i) => ({ key, site: "YouTube", type: "Trailer", published_at: `202${i}` })) } },
+    "https://api.themoviedb.org/3/movie/1": { title: "Un", release_date: "2001-01-01", runtime: 90, belongs_to_collection: { id: 9, name: "Saga" }, ...FR(), videos: { results: ["morte", "vive"].map((key, i) => ({ key, site: "YouTube", type: "Trailer", published_at: `202${i}` })) } },
     "https://api.themoviedb.org/3/collection/9": { id: 9, name: "Saga", parts: [{ id: 3, title: "Sans date" }, { id: 2, title: "Deux", release_date: "2999-01-01" }, { id: 1, title: "Un", release_date: "2001-01-01" }] },
   });
   const { nom, fiche } = await lireOffres("movie", 1, true);
   assert.deepEqual([nom, fiche.prochain, fiche.bande], ["Saga, 1 films", { date: "2999-01-01", nom: "Deux" }, "vive"]);
+  for (const [nom, attendu] of [["Dune - Saga", "Dune"], ["Matrix - La saga", "Matrix"], ["Saga Alien", "Alien"], ["John Wick (Collection)", "John Wick"]])
+    assert.equal(decrire({ ...VIDE, title: "Un", release_date: "2001-01-01", belongs_to_collection: { id: 9, name: nom } }).saga.nom, attendu);
+  assert.deepEqual(fiche.films.map((f) => f.minutes), [90, undefined]);
+  assert.deepEqual([fiche.films.map((f) => f.nom), fiche.saisons, fiche.dernier.episode, fiche.finie], [["Un", "Deux"], [[1, 1, 2]], 1, false]);
 });
 
 test("épisodes d'une saison : dans l'ordre demandé, membres seulement", async (t) => {

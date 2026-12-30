@@ -6,7 +6,7 @@ const env = (nom) => (globalThis.Deno ? Deno.env.get(nom) : process.env[nom]);
 const GENRES = { Films: ["movie"], Séries: ["tv"], Animés: ["tv", "movie"], "Dessins animés": ["movie", "tv"] };
 const JOUR = 24 * 3600 * 1000;
 const SEMAINE = 7 * JOUR;
-const VERSION = 3; // à augmenter quand decrire() change : les fiches déjà en base sont refaites. Même numéro dans app.js.
+const VERSION = 4; // à augmenter quand decrire() change : les fiches déjà en base sont refaites. Même numéro dans app.js.
 const VARIANTE = / ((standard )?with ads|amazon channel|apple tv channel)$/i;
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
 const nomCourt = (nom) => nom.trim().replace(/^(Animation|Anime) Digital Network/, "ADN").replace(/^Paramount Plus/, "Paramount+");
@@ -102,10 +102,17 @@ export function decrire(f) {
       ...(anime ? f.production_companies.slice(0, 2).map((c) => ({ id: c.id, nom: c.name, role: "studio" })) : f.credits.cast.slice(0, 10).map((c) => ({ id: c.id, nom: c.name, photo: c.profile_path ?? null, role: "acteur", personnage: c.character ?? "" }))),
     ],
     bande: bandesDe(f)[0] ?? null,
+    ...(f.belongs_to_collection && { saga: { id: f.belongs_to_collection.id, nom: (f.belongs_to_collection.name ?? "").replace(/^(la )?saga\s+|\s*[-–:(]?\s*(la )?(saga|collection)\)?$/gi, "") } }),
     ...(f.seasons ? suivreSerie(f) : { prochain: sortie > aujourdhui() ? { date: sortie, nom: f.title } : null }),
   };
 }
 
+/** Films d'une saga dont la date est connue, dans l'ordre de sortie. Leur rang sert à les cocher, comme des épisodes. */
+async function filmsDe(saga) {
+  const [{ parts }, ...ajouts] = await Promise.all([tmdb(`collection/${saga}`), ...(HORS_SAGA[saga] ?? []).map((id) => tmdb(`movie/${id}`))]);
+  const films = [...parts, ...ajouts.filter((a) => !parts.some((p) => p.id === a.id))].filter((p) => p.release_date);
+  return films.sort((a, b) => a.release_date.localeCompare(b.release_date)).map((p) => ({ id: p.id, nom: p.title, date: p.release_date, affiche: p.poster_path ?? null }));
+}
 /** Offres France d'un film, d'une série, ou de chaque film sorti d'une saga. Offre undefined : rien de disponible. */
 export async function lireOffres(genre, id, saga) {
   const recu = await detailler(`${genre}/${id}`);
@@ -113,14 +120,15 @@ export async function lireOffres(genre, id, saga) {
   const seul = { nom: fiche.titre + (fiche.annee && ` (${fiche.annee})`), offres: [recu["watch/providers"].results.FR], fiche };
   if (!saga || !recu.belongs_to_collection) return seul;
 
-  const collection = await tmdb(`collection/${recu.belongs_to_collection.id}`);
-  const dates = collection.parts.filter((p) => p.release_date).sort((a, b) => a.release_date.localeCompare(b.release_date));
-  const sortis = dates.filter((p) => p.release_date <= aujourdhui());
-  const attendu = dates[sortis.length];
-  if (attendu) fiche.prochain = { date: attendu.release_date, nom: attendu.title };
-  const ids = [...new Set([...sortis.map((p) => p.id), ...(HORS_SAGA[collection.id] ?? [])])];
-  const offres = await Promise.all(ids.map(async (film) => (await tmdb(`movie/${film}/watch/providers`)).results.FR));
-  return { nom: `${collection.name}, ${ids.length} films`, offres, fiche };
+  const films = await filmsDe(recu.belongs_to_collection.id);
+  const attendu = films.find((f) => f.date > aujourdhui()), sortis = films.filter((f) => f.date <= aujourdhui());
+  const recus = await Promise.all(sortis.map((f) => tmdb(`movie/${f.id}`, { append_to_response: "watch/providers" })));
+  recus.forEach((f, i) => (sortis[i].minutes = f.runtime || null));
+  return {
+    nom: `${recu.belongs_to_collection.name}, ${sortis.length} films`, offres: recus.map((f) => f["watch/providers"].results.FR),
+    // Une saga se suit comme une série d'une seule saison : un film, un « épisode ».
+    fiche: { ...fiche, films, saisons: [[1, 1, films.length]], dernier: { saison: 1, episode: sortis.length }, prochain: attendu ? { date: attendu.date, nom: attendu.nom } : null, finie: !attendu },
+  };
 }
 
 /** Noms des plateformes, les plus complètes d'abord : « Netflix », « Max (1/2 films) ». */
@@ -165,7 +173,8 @@ async function rechercher(texte) {
 async function ficheSeule(cle) {
   const [genre, id] = cle.split("/");
   const { offres, fiche } = await lireOffres(genre, id);
-  return { ...fiche, ...resumer(offres), logos: logosDe(offres) };
+  const films = fiche.saga && (await filmsDe(fiche.saga.id).catch((e) => console.error(e.message)));
+  return { ...fiche, ...(films && { saga: { ...fiche.saga, films } }), ...resumer(offres), logos: logosDe(offres) };
 }
 
 // --- Conseils, d'après le classement seul : titres proches des préférés, mêmes réalisateurs, genres aimés, bien notés par le public ---
@@ -299,14 +308,14 @@ export async function conseiller(type, avis, sauf = []) {
       const communs = c.r.genre_ids.filter((g) => preferes.includes(g)).map((g) => noms.get(g));
       const { personnes, ...fiche } = decrire(f);
       return {
-        tmdb: c.cle, saga: saga?.name ?? null, ...fiche, ...(groupe && { pour: Object.fromEntries(membres.map((m, k) => [m, c.pour[k]])) }),
+        tmdb: c.cle, ...fiche, ...(groupe && { pour: Object.fromEntries(membres.map((m, k) => [m, c.pour[k]])) }),
         raison: c.auteur.length ? `De ${c.auteur[0]}` : c.proche.length ? `Proche de : ${c.proche.slice(0, 2).join(", ")}` : communs.length ? `Dans tes genres préférés : ${communs.join(", ")}` : "Très bien noté par le public",
         ...resumer([f["watch/providers"].results.FR]), logos: logosDe([f["watch/providers"].results.FR]),
       };
     }),
   );
   const sagas = new Set();
-  return fiches.filter(Boolean).filter((f) => !(f.saga && sagas.has(f.saga)) && sagas.add(f.saga)).slice(0, groupe ? 9 : 16);
+  return fiches.filter(Boolean).filter((f) => !(f.saga && sagas.has(f.saga.id)) && sagas.add(f.saga?.id)).slice(0, groupe ? 9 : 16);
 }
 
 // --- Fonction Supabase ---
@@ -337,7 +346,7 @@ const lireBase = (demande, chemin) =>
 
 /**
  * { oeuvres: [numéros] } : met à jour les lignes périmées, et les renvoie. Avec { numeros: { 12: "movie/27205" } } : le titre exact choisi dans la recherche.
- * { recherche: "dune" } : renvoie les titres trouvés. { fiche: "movie/27205" } : renvoie la fiche d'un titre.
+ * { recherche: "dune" } : renvoie les titres trouvés. { fiche: "movie/27205" } : renvoie la fiche d'un titre, et les films de sa saga.
  * { saisons: ["1396/2"] } : renvoie les épisodes de ces saisons, dans le même ordre ; null si l'une d'elles manque.
  * { conseils: "Films", sauf: ["movie/27205"] } : renvoie les conseils du membre dans cette catégorie.
  * Avec en plus { avec: [membres] } : titres à regarder ensemble.

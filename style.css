@@ -241,6 +241,23 @@ time b{display:block;font:400 2.3rem/1 var(--titre);color:var(--toile)}
 #bande iframe{display:block;width:100%;aspect-ratio:16/9;border:0;background:#000}
 #bande button{display:block;margin:0 .8rem .8rem auto}
 
+/* « Tu as tout vu ? », à l'ajout d'une série ou d'une saga */
+#question{width:min(calc(100vw - 2rem),26rem);max-height:min(85dvh,44rem);margin:auto;padding:1.3rem;border:0;border-radius:.7rem;background:color-mix(in oklab,var(--velours) 34%,var(--nuit));color:var(--toile);overflow-y:auto;overscroll-behavior:contain}
+#question::backdrop{background:#0a0406d9}
+#question h2{display:grid;align-items:center;min-height:2.9rem;margin-bottom:.7rem;padding-right:6rem;font-size:2.1rem;overflow-wrap:anywhere}
+#question .place{grid-template-columns:1fr 1fr;gap:.6rem}
+#question .place :is(button,select:only-of-type){grid-column:1/-1}
+#question .fermer{position:absolute;top:1.3rem;right:1.3rem}
+#question p{margin-bottom:1.1rem}
+#question ul{display:grid;margin-bottom:1rem}
+#question label{display:grid;grid-template-columns:2.7rem minmax(0,1fr) 1.6rem;gap:.8rem;align-items:center;padding:.4rem 0;cursor:pointer}
+#question label :is(img,.sans-image){width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:.25rem}
+#question label :is(strong,small){display:block}
+#question input{width:1.6rem;height:1.6rem;min-height:0;margin:0;accent-color:var(--rouge)}
+#question ul+.fort{position:sticky;bottom:0;width:100%}
+.reponses{display:grid;gap:.55rem}
+.reponses .lien{min-height:2.75rem;color:var(--brume)}
+
 /* Amis : chacun avec ses numéros 1, puis sa page */
 .salon{display:grid;gap:2.6rem}
 .fil{display:grid;gap:1.4rem;margin-bottom:1.2rem}

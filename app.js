@@ -318,7 +318,7 @@ function projeterOeuvre(o) {
 const plateformes = new Map(); // id de l'œuvre → ligne de la table plateformes
 const JOUR = 24 * 3600 * 1000;
 const SEMAINE = 7 * JOUR;
-const VERSION = 3; // des fiches, la même que dans plateformes.js
+const VERSION = 4; // des fiches, la même que dans plateformes.js
 async function lirePlateformes() {
   try {
     for (const p of lire(await base.from("plateformes").select())) plateformes.set(p.oeuvre, p);
@@ -706,7 +706,7 @@ function vueFiche(o) {
     ? [...(mien.place ? [el("button", { className: "fort", onclick: () => modifier(o.id) }, icone("crayon"), mien.revoir || mien.note || mien.forts.length || mien.faibles.length ? "Modifier mon avis" : "Donner mon avis")] : []),
        choixPlace(o, classes(o.type).map((a) => a.oeuvre)),
        ...(mien.place ? [] : [bouton("Retirer", async () => { await retirer(o); if (!avis.has(o.id)) history.back(); })])]
-    : [bouton("Je l'ai vu", enregistrer(() => ajouterTitre(o.type, o.titre), "Choisis maintenant sa place."), true),
+    : [bouton("Je l'ai vu", enregistrer(() => ajouterVu({ type: o.type, titre: o.titre, cle: cleDe(o.id) }), "Choisis maintenant sa place."), true),
        envies.get(o.id)?.refus === false
          ? bouton("Retirer de ma liste", () => tenter(async () => { await oterEnvie(o); history.back(); return `« ${o.titre} » retiré.`; }))
          : bouton("Pourquoi pas", enregistrer(() => noterEnvie(o, { refus: false }), "Ajouté à ta liste « Pourquoi pas » ✓"))];
@@ -850,7 +850,7 @@ function creerCarte(c) {
       el("div", { className: "recto" }, photo(c.affiche, 780),
         el("div", { className: "legende" }, el("p", {}, c.raison), el("h2", {}, c.titre), el("p", {}, [c.annee, c.duree, c.genres[0]].filter(Boolean).join(", ")), el("p", {}, resumeOu(c)))),
       el("div", { className: "verso" }, el("h2", {}, c.titre), el("p", {}, generique(c)), el("p", {}, c.resume || "Pas de résumé en français."),
-        el("dl", {}, el("dt", {}, "Genres"), el("dd", {}, c.genres.join(", ")), el("dt", {}, "En streaming"), el("dd", {}, c.streaming.join(", ") || "Aucune plateforme"), ...(c.saga ? [el("dt", {}, "Saga"), el("dd", {}, c.saga)] : [])))),
+        el("dl", {}, el("dt", {}, "Genres"), el("dd", {}, c.genres.join(", ")), el("dt", {}, "En streaming"), el("dd", {}, c.streaming.join(", ") || "Aucune plateforme"), ...(c.saga ? [el("dt", {}, "Saga"), el("dd", {}, c.saga.nom ?? c.saga)] : [])))),
     ...Object.entries(SENS).map(([sens, s]) => el("span", { className: `tampon ${sens}`, "aria-hidden": "true" }, s.texte)));
   carte.dataset.cle = c.cle;
   carte.titre = c; // la carte garde son titre pour lancer()
@@ -945,7 +945,8 @@ function jouer(c, sens) {
   if (sens === "bas") passer(c.cle, true);
   else ecartees.add(c.cle);
   derniere = { c, sens };
-  bilan.replaceChildren(el("span", {}, `${c.titre} : ${SENS[sens].texte.toLowerCase()}`), el("button", { onclick: annuler }, "Annuler"));
+  bilan.replaceChildren(el("span", {}, `${c.titre} : ${SENS[sens].texte.toLowerCase()}`), el("button", { onclick: annuler }, "Annuler"),
+    ...(sens === "haut" && (c.saga || c.cle.startsWith("tv/")) ? [el("button", { onclick: () => tenter(preciser) }, "Tout vu ?")] : []));
   afficherPaquet();
   if (sens === "bas") return;
   travaux = travaux.then(async () => {
@@ -960,6 +961,18 @@ function jouer(c, sens) {
       rendre(c, sens);
     }
   });
+}
+/** Après un « Déjà vu » : où en est-on dans la série ou la saga ? */
+async function preciser() {
+  const { c } = derniere;
+  await travaux;
+  const o = oeuvreDe(c);
+  if (!avis.has(o?.id)) return "";
+  const message = await ajouterVu(c, o);
+  if (message === RIEN) return "";
+  if (derniere?.c === c) derniere = null;
+  bilan.replaceChildren();
+  return message ?? "C'est noté ✓";
 }
 function annuler() {
   if (!derniere) return;
@@ -1089,8 +1102,8 @@ const estVu = (id, [saison, n]) => !!vus.get(id)?.saisons.get(saison)?.has(n);
 const commence = (id) => [...(vus.get(id)?.saisons.values() ?? [])].some((s) => s.size);
 const dateDuJour = () => new Date().toLocaleDateString("sv"); // aaaa-mm-jj, à l'heure d'ici
 /** Épisodes déjà diffusés d'une série, dans l'ordre : [saison, numéro]. */
-function diffuses(id) {
-  const { saisons = [], dernier, prochain } = fiche(id);
+const diffuses = (id) => sortisDe(fiche(id));
+function sortisDe({ saisons = [], dernier, prochain }) {
   const fin = prochain?.saison && prochain.date <= dateDuJour() ? prochain : dernier;
   const sorti = (s, n) =>
     fin?.saison ? s < fin.saison || (s === fin.saison && n <= fin.episode)
@@ -1104,14 +1117,14 @@ function restants(id) {
   return tous.slice(tous.findLastIndex((e) => estVu(id, e)) + 1);
 }
 const suivant = (id) => restants(id)[0];
-const nomEpisode = ([s, n]) => `Saison ${s}, épisode ${n}`;
+const nomEpisode = ([s, n], id) => (fiche(id).films ? `Film ${n}` : `Saison ${s}, épisode ${n}`);
 
 const saisonsLues = new Map(); // « 1396/2 » → épisodes, ou null tant qu'ils ne sont pas là
-const cleSaison = (id, s) => `${plateformes.get(id)?.tmdb}/${s}`;
-const detailEpisode = (id, [s, n]) => saisonsLues.get(cleSaison(id, s))?.find((e) => e.n === n);
+const cleSaison = (id, s) => !fiche(id).films && `${plateformes.get(id)?.tmdb}/${s}`;
+const detailEpisode = (id, [s, n]) => fiche(id).films?.[n - 1] ?? saisonsLues.get(cleSaison(id, s))?.find((e) => e.n === n);
 /** Noms et dates des épisodes. Sans eux, l'appli affiche les numéros. */
 async function lireSaisons(cles) {
-  const aLire = [...new Set(cles)].filter((c) => !saisonsLues.has(c));
+  const aLire = [...new Set(cles)].filter((c) => c && !saisonsLues.has(c));
   for (const c of aLire) saisonsLues.set(c, null);
   for (let i = 0; i < aLire.length; i += 20) {
     const lot = aLire.slice(i, i + 20);
@@ -1205,13 +1218,13 @@ function vueAVoir() {
 const titreSimple = (o, ...texte) => el("button", { className: "nom", onclick: () => aller({ ecran: FICHE, id: o.id }) }, el("strong", {}, o.titre), el("small", {}, ...texte));
 function ticket(o) {
   const e = suivant(o.id), reste = restants(o.id).length - 1;
-  const talon = el("button", { className: "talon", "aria-label": `Vu : ${o.titre}, ${nomEpisode(e)}`, onclick: () => dechirer(o, e, talon) }, icone("haut"), "Vu");
+  const talon = el("button", { className: "talon", "aria-label": `Vu : ${o.titre}, ${nomEpisode(e, o.id)}`, onclick: () => dechirer(o, e, talon) }, icone("haut"), "Vu");
   talon.dataset.coche = `ticket-${o.id}`;
   const nom = el("span", { className: "titre-episode" }, detailEpisode(o.id, e)?.nom ?? "");
   nom.dataset.noms = [o.id, ...e].join("/");
   return el("li", { className: "ticket", onmouseenter: (e) => large.matches && survolerLigne(e.currentTarget, o) },
     el("button", { className: "billet", onclick: () => aller({ ecran: FICHE, id: o.id }) }, vignette(o),
-      el("span", {}, el("strong", {}, o.titre), el("span", {}, nomEpisode(e)), nom,
+      el("span", {}, el("strong", {}, o.titre), el("span", {}, nomEpisode(e, o.id)), nom,
         el("small", {}, [reste ? `Encore ${reste} après` : "Le dernier sorti", plateformes.get(o.id)?.streaming[0]].filter(Boolean).join(", ")))),
     talon);
 }
@@ -1230,7 +1243,18 @@ function dechirer(o, e, talon) {
   if (navigator.vibrate) navigator.vibrate(12);
   cocher(o, [e], true);
   const suite = suivant(o.id);
-  dire(suite ? `${o.titre}, épisode ${e[1]} vu ✓` : `${o.titre} : ${fiche(o.id).finie ? "tu as tout vu" : "tu es à jour"} ✓`, false, ["Annuler", () => cocher(o, [e], false)]);
+  dire(suite ? `${o.titre}, ${fiche(o.id).films ? "film" : "épisode"} ${e[1]} vu ✓` : `${o.titre} : ${fiche(o.id).finie ? "tu as tout vu" : "tu es à jour"} ✓`, false, ["Annuler", () => cocher(o, [e], false)]);
+}
+/** Choix du dernier épisode vu, ou du dernier film d'une saga. `vusJusque()` : lui et tous ceux d'avant. */
+function choixDernier(titre, tous, films, devine = tous[0]) {
+  const saison = el("select", { "aria-label": `Saison, ${titre}` }, ...[...new Set(tous.map(([s]) => s))].map((s) => new Option(`Saison ${s}`, s)));
+  const episode = el("select", { "aria-label": `${films ? "Film" : "Épisode"}, ${titre}` });
+  const remplir = () => episode.replaceChildren(...tous.filter(([s]) => s === +saison.value).map(([, n]) => new Option(films?.[n - 1].nom ?? `Épisode ${n}`, n)));
+  saison.value = devine[0];
+  remplir();
+  episode.value = devine[1];
+  saison.onchange = remplir;
+  return { champs: films ? [episode] : [saison, episode], vusJusque: () => tous.slice(0, tous.findIndex(([s, n]) => s === +saison.value && n === +episode.value) + 1) };
 }
 /** Série commencée avant d'être suivie ici : choisir le dernier épisode vu. */
 function situer(o) {
@@ -1238,20 +1262,14 @@ function situer(o) {
   const numero = (mot) => +a.ou_en.match(new RegExp(`(?:${mot})\\s*(\\d+)`, "i"))?.[1];
   const [s0, n0] = [numero("saison|s"), numero("[ée]pisodes?|[ée]p?")];
   const devine = a.revoir === A_JOUR ? tous.at(-1) : tous.findLast(([s, n]) => s === s0 && (!n0 || n <= n0)) ?? tous[0];
-  const saison = el("select", { "aria-label": `Saison, ${o.titre}` }, ...[...new Set(tous.map(([s]) => s))].map((s) => new Option(`Saison ${s}`, s)));
-  const episode = el("select", { "aria-label": `Épisode, ${o.titre}` });
-  const remplir = () => episode.replaceChildren(...tous.filter(([s]) => s === +saison.value).map(([, n]) => new Option(`Épisode ${n}`, n)));
-  saison.value = devine[0];
-  remplir();
-  episode.value = devine[1];
-  saison.onchange = remplir;
+  const { champs, vusJusque } = choixDernier(o.titre, tous, fiche(o.id).films, devine);
   const noter = () => {
-    const liste = tous.slice(0, tous.findIndex(([s, n]) => s === +saison.value && n === +episode.value) + 1);
+    const liste = vusJusque();
     cocher(o, liste, true, null);
     dire(suivant(o.id) ? "C'est noté ✓" : `${o.titre} : tu es à jour ✓`, false, ["Annuler", () => cocher(o, liste, false)]);
   };
   return el("li", {}, titreSimple(o, a.ou_en ? `Tu avais noté : ${a.ou_en}` : a.revoir === A_JOUR ? "Tu attends la suite" : "Pas fini"),
-    el("div", { className: "place" }, saison, episode, el("button", { className: "fort", "aria-label": `Valider pour ${o.titre}`, onclick: noter }, "Valider")));
+    el("div", { className: "place" }, ...champs, el("button", { className: "fort", "aria-label": `Valider pour ${o.titre}`, onclick: noter }, "Valider")));
 }
 function sortie(o) {
   const { prochain: p } = fiche(o.id);
@@ -1271,6 +1289,7 @@ function vueEpisodes(o) {
   const { saisons } = fiche(o.id);
   if (!suivi || !saisons?.length) return [];
   const tous = diffuses(o.id);
+  const { films } = fiche(o.id);
   const bloc = ([s, premier, nombre]) => {
     const sortis = tous.filter(([x]) => x === s), faits = sortis.filter((e) => estVu(o.id, e)).length, ouverte = s === saisonOuverte;
     const tete = el("button", { className: "saison", "aria-expanded": ouverte, onclick: () => { ouvrirSaison(o.id, ouverte ? null : s); afficher(); document.querySelector(`[data-coche="saison-${s}"]`)?.focus({ preventScroll: true }); } },
@@ -1282,9 +1301,9 @@ function vueEpisodes(o) {
     tout.dataset.coche = `tout-${s}`;
     return el("li", {}, tete, ...(sortis.length ? [tout] : []), el("ol", {}, ...Array.from({ length: nombre }, (_, i) => episode(o, tous, [s, premier + i], i < sortis.length))));
   };
-  return [el("section", { id: "episodes" }, el("h3", {}, "Épisodes"),
+  return [el("section", { id: "episodes" }, el("h3", {}, films ? "Films" : "Épisodes"),
     ...(commence(o.id) || !tous.length ? [] : [el("button", { onclick: () => cocher(o, tous, true, null) }, "J'ai tout vu")]),
-    el("ul", {}, ...saisons.map(bloc)))];
+    films ? el("ol", {}, ...films.map((_, i) => episode(o, tous, [1, i + 1], i < tous.length))) : el("ul", {}, ...saisons.map(bloc)))];
 }
 function episode(o, tous, e, sorti) {
   const vu = estVu(o.id, e), cle = [o.id, ...e].join("/");
@@ -1410,7 +1429,7 @@ function vueProposee() {
   return [
     avis.has(o?.id) ? el("p", {}, "Ce titre est dans ta liste.") : el("div", { className: "actions" },
       garde ? faire("Retirer de ma liste", true, () => oterEnvie(o), `« ${c.titre} » retiré.`) : faire("Pourquoi pas", true, () => envier(c.type, c.titre, false, c), "Ajouté à ta liste « Pourquoi pas » ✓"),
-      faire("Je l'ai vu", false, () => ajouterTitre(c.type, c.titre, c), "Ajouté dans « À placer » ✓")),
+      faire("Je l'ai vu", false, () => ajouterVu(c), "Ajouté dans « À placer » ✓")),
     ...presenter(c),
     ...(Object.keys(c.pour ?? {}).length ? [el("section", {}, el("h3", {}, "Proche de vos préférés"), el("dl", {}, ...Object.entries(c.pour).flatMap(([id, titre]) => [el("dt", {}, pseudoDe(id)), el("dd", {}, titre)])))] : []),
     ...(c.lien !== undefined || c.streaming.length || c.achat.length ? [vueOffres(c, "D'après JustWatch via TMDB. ")] : []), ...vuePersonnes(c),
@@ -1531,7 +1550,7 @@ function vueNouvelles() {
       el("div", {},
         el("p", {}, el("button", { className: "lien", onclick: () => ouvrirAmi(membre) }, pseudoDe(membre)),
           donne ? " a donné son avis sur " : episodes.length ? " a regardé " : " a ajouté ", el("button", { className: "lien", onclick: ouvrirTitre }, o.titre)),
-        el("small", {}, [ilYA(quand), episodes.length && resumerVus(episodes), a?.place && `N° ${a.place} de ses ${o.type.toLowerCase()}`].filter(Boolean).join(". ")),
+        el("small", {}, [ilYA(quand), episodes.length && resumerVus(episodes, o.id), a?.place && `N° ${a.place} de ses ${o.type.toLowerCase()}`].filter(Boolean).join(". ")),
         ...(donne && a.note ? [el("blockquote", {}, a.note)] : donne && a.forts.length ? [el("small", {}, `Le plus plu : ${a.forts.join(", ").toLowerCase()}`)] : [])));
   })),
     ...(nouvelles.length > montrees ? [el("button", { onclick: () => {
@@ -1591,7 +1610,9 @@ const nomJour = (jour) => {
   const il_y_a = Math.round((jourDe(dateDuJour()) - jourDe(jour)) / JOUR);
   return il_y_a <= 0 ? "Aujourd'hui" : il_y_a === 1 ? "Hier" : jourDe(jour).toLocaleDateString("fr-FR", { day: "numeric", month: "long", ...(jour.slice(0, 4) !== dateDuJour().slice(0, 4) && { year: "numeric" }) });
 };
-const resumerVus = (liste) => {
+const resumerVus = (liste, id) => {
+  const { films } = fiche(id);
+  if (films) return liste.length > 2 ? `${liste.length} films` : liste.map((e) => detailEpisode(id, e)?.nom).filter(Boolean).join(", ");
   if (new Set(liste.map(([x]) => x)).size > 1) return `${liste.length} épisodes`;
   const [s] = liste[0], n = liste.map(([, x]) => x).sort((a, b) => a - b);
   return n.length === 1 ? nomEpisode(liste[0]) : n.at(-1) - n[0] === n.length - 1 ? `Saison ${s}, épisodes ${n[0]} à ${n.at(-1)}` : `Saison ${s}, ${n.length} épisodes`;
@@ -1609,7 +1630,7 @@ function historiqueAmi(d) {
   for (const a of d.avis) if (a.ajoute_le) noter(a.ajoute_le, `avis/${a.oeuvre}`, a.oeuvre);
   if (!jours.size) return el("p", {}, `Rien pour l'instant. Les épisodes que ${nomAmi()} coche s'afficheront ici, jour par jour.`);
   return el("div", { className: "journal" }, ...[...jours].sort(([a], [b]) => b.localeCompare(a)).map(([jour, j]) => el("section", {}, el("h3", {}, nomJour(jour)),
-    el("ul", {}, ...[...j.values()].sort((a, b) => b.quand.localeCompare(a.quand)).map(({ o, episodes }) => el("li", {}, vignette(o), titreSimple(o, episodes.length ? resumerVus(episodes) : "Ajouté à sa liste")))))));
+    el("ul", {}, ...[...j.values()].sort((a, b) => b.quand.localeCompare(a.quand)).map(({ o, episodes }) => el("li", {}, vignette(o), titreSimple(o, episodes.length ? resumerVus(episodes, o.id) : "Ajouté à sa liste")))))));
 }
 
 // --- Profil : mes chiffres, calculés ici d'après mes titres et mes épisodes cochés ---
@@ -1634,7 +1655,7 @@ function statistiques() {
   const fiches = titres.map((o) => fiche(o.id));
   const enFilm = (o) => plateformes.get(o.id)?.genre === "movie";
   const nbVus = (id) => [...(vus.get(id)?.saisons.values() ?? [])].reduce((n, s) => n + s.size, 0);
-  const suivies = [...vus.keys()].filter(nbVus);
+  const suivies = [...vus.keys()].filter((id) => nbVus(id) && plateformes.get(id)?.genre !== "movie");
   // Personnes présentes dans au moins deux titres, avec ces titres.
   const equipe = (acteur) => {
     const gens = new Map();
@@ -1649,7 +1670,7 @@ function statistiques() {
   };
   return {
     titres, suivies,
-    films: titres.filter(enFilm).reduce((n, o) => n + (fiche(o.id).longueur || 0), 0),
+    films: titres.filter(enFilm).reduce((n, o) => n + (nbVus(o.id) ? fiche(o.id).films?.reduce((m, f, i) => m + (estVu(o.id, [1, i + 1]) ? f.minutes || 0 : 0), 0) : 0) || n + (fiche(o.id).longueur || 0), 0),
     series: suivies.reduce((n, id) => n + nbVus(id) * (fiche(id).minutes ?? 0), 0),
     episodes: suivies.reduce((n, id) => n + nbVus(id), 0),
     sansEpisode: titres.filter((o) => plateformes.get(o.id)?.genre === "tv" && !nbVus(o.id)).length,
@@ -1737,20 +1758,22 @@ function poserResultats() {
     ...(trouves ? [trouves.length ? el("ul", { className: "trouves" }, ...trouves.map(vueTrouve)) : el("p", { role: "status" }, `Aucun titre pour « ${texte} ».`)] : []),
     ...(texte.length > 1 && etat !== "Recherche…" ? [vueManuel(texte)] : []));
 }
+/** Film déjà coché dans une saga de ma liste. */
+const dansSaga = (cle) => [...avis.keys()].some((id) => fiche(id).films?.some((x, i) => `movie/${x.id}` === cle && estVu(id, [1, i + 1])));
 function vueTrouve(c) {
   const o = oeuvreDe(c), mien = avis.get(o?.id);
   const ouvrir = () => aller(o ? { ecran: FICHE, id: o.id } : { ecran: PROPOSEE, proposee: c });
-  const etat = mien?.place ? `N° ${mien.place} dans ton classement` : mien ? "Dans ta liste, à placer" : envies.get(o?.id)?.refus === false ? "Dans tes « Pourquoi pas »" : "";
+  const etat = mien?.place ? `N° ${mien.place} dans ton classement` : mien ? "Dans ta liste, à placer" : envies.get(o?.id)?.refus === false ? "Dans tes « Pourquoi pas »" : dansSaga(c.tmdb) ? "Vu, dans ta saga" : "";
   return el("li", {}, survolerAffiche(el("button", { className: "trouve", onclick: ouvrir }, photo(c.affiche, 185),
     el("span", {}, el("strong", {}, c.titre), el("span", {}, [{ Films: "Film", Séries: "Série", Animés: "Animé", "Dessins animés": "Dessin animé" }[c.type], c.annee].filter(Boolean).join(", ")), ...(etat ? [el("small", {}, etat)] : []))), c.titre, async () => { await completerProposee(c); return completes.get(c.tmdb); }),
-    ...(mien ? [] : [el("button", { "aria-label": `Je l'ai vu : ${c.titre}`, onclick: () => tenter(async () => (await ajouterTitre(c.type, c.titre, c)) ?? "Ajouté dans « À placer » ✓") }, "Vu")]));
+    ...(mien || dansSaga(c.tmdb) ? [] : [el("button", { "aria-label": `Je l'ai vu : ${c.titre}`, onclick: () => tenter(async () => (await ajouterVu(c)) ?? "Ajouté dans « À placer » ✓") }, "Vu")]));
 }
 /** Une saga entière, ou un titre absent de TMDB. */
 function vueManuel(texte) {
   const nom = el("input", { value: texte, maxLength: 120, required: true, ariaLabel: "Titre" });
   const type = el("select", { "aria-label": "Catégorie" }, ...TYPES.map((t) => new Option(t, t, false, t === ici.type)));
   return el("details", {}, el("summary", {}, "Ajouter une saga ou un titre introuvable"),
-    el("form", { className: "manuel", onsubmit: (e) => { e.preventDefault(); const titre = nom.value.trim(); if (titre) tenter(async () => (await ajouterTitre(type.value, titre)) ?? "Ajouté dans « À placer » ✓"); } },
+    el("form", { className: "manuel", onsubmit: (e) => { e.preventDefault(); const titre = nom.value.trim(); if (titre) tenter(async () => (await ajouterManuel(type.value, titre)) ?? "Ajouté dans « À placer » ✓"); } },
       el("p", { className: "petit" }, "Pour toute une saga en une seule ligne, écris par exemple « Dune (saga) »."), nom, type, el("button", { className: "fort" }, "Ajouter")));
 }
 
@@ -1766,9 +1789,10 @@ async function tenter(action) {
   }
 }
 /** Œuvre du catalogue commun, ajoutée si elle n'y est pas. `c` : carte ou résultat de recherche, qui dit de quel titre exact il s'agit. */
+const trouverPris = (type, nom) => [...oeuvres.values()].find((o) => o.type === type && o.titre.toLowerCase() === nom.toLowerCase());
 async function trouverOeuvre(type, titre, c) {
   await charger(); // un ami vient peut-être d'ajouter ce titre
-  const pris = (nom) => [...oeuvres.values()].find((o) => o.type === type && o.titre.toLowerCase() === nom.toLowerCase());
+  const pris = (nom) => trouverPris(type, nom);
   const connu = c ? oeuvreDe({ ...c, type, titre }) : pris(titre);
   if (connu) return connu;
   titre = titre.slice(0, 110);
@@ -1783,10 +1807,99 @@ async function trouverOeuvre(type, titre, c) {
 async function ajouterTitre(type, titre, c) {
   const o = await trouverOeuvre(type, titre, c);
   if (avis.has(o.id)) return `« ${o.titre} » est déjà dans ta liste.`;
+  await ajouterOeuvre(o);
+}
+async function ajouterOeuvre(o) {
   avis.set(o.id, lire(await base.from("avis").insert({ oeuvre: o.id }).select().single()));
   if (envies.has(o.id)) await oterEnvie(o);
   afficher();
   chargerPlateformes();
+}
+async function ajouterManuel(type, titre) {
+  const deja = await ajouterTitre(type, titre);
+  if (deja) return deja;
+  await chargerPlateformes();
+  const message = await ajouterVu({ type, titre }, trouverPris(type, titre));
+  return message === RIEN ? undefined : message;
+}
+
+// --- « Tu as tout vu ? » : demandé quand on ajoute une série, ou un film qui fait partie d'une saga ---
+
+const RIEN = "Rien d'ajouté.";
+document.body.append(el("dialog", { id: "question", "aria-labelledby": "question-titre", onclick: (e) => { if (e.target === e.currentTarget) e.target.close(); } }));
+addEventListener("popstate", () => $("question").close());
+/**
+ * Ajoute un titre vu, avec ce qui en a été vu. Un film d'une saga peut ajouter toute la saga, sur une seule ligne.
+ * `deja` : œuvre déjà ajoutée, dont on précise seulement la suite. Renvoie le message à afficher, ou rien.
+ */
+async function ajouterVu(c, deja) {
+  const seul = () => (deja ? undefined : ajouterTitre(c.type, c.titre, c));
+  const connu = oeuvreDe(c), cle = c.cle ?? c.tmdb;
+  let f = fiche((deja ?? connu)?.id);
+  if (!f.saisons && (f.saga || f.v !== VERSION) && /^(movie|tv)\//.test(cle)) {
+    await completerProposee({ tmdb: cle });
+    f = completes.get(cle) ?? f;
+  }
+  const films = f.films ?? f.saga?.films, enSaga = films && !f.films;
+  const tous = enSaga ? films.filter((x) => x.date <= dateDuJour()).map((_, i) => [1, i + 1]) : sortisDe(f);
+  if (!suivi || tous.length < 2) return seul();
+
+  let o = enSaga ? [...oeuvres.values()].find((x) => x.type === c.type && fiche(x.id).films && fiche(x.id).saga?.id === f.saga.id) : deja ?? connu;
+  const miens = new Set([...avis.keys()].map(cleDe)); // films de la saga déjà ajoutés un par un
+  const vuAvant = tous.filter((e) => (o && estVu(o.id, e)) || (enSaga && [cle, ...miens].includes(`movie/${films[e[1] - 1].id}`)));
+  dire("");
+  const choix = await demander({ titre: enSaga ? f.saga.nom : c.titre, enSaga, films, tous, vuAvant, commencee: enSaga || avis.has(o?.id) && !deja });
+  if (!choix) return RIEN;
+  if (choix === "seul") return seul();
+  dire("Enregistrement…", true);
+  if (enSaga && !o) {
+    o = await trouverOeuvre(c.type, `${f.saga.nom} (saga)`);
+    if (!plateformes.get(o.id)?.tmdb) numeros.set(o.id, `movie/${films[0].id}`);
+  }
+  o ??= await trouverOeuvre(c.type, c.titre, c);
+  if (choix === "garder") {
+    await noterEnvie(o, { refus: false });
+    if (avis.has(o.id)) await oterAvis(o);
+  } else {
+    if (!avis.has(o.id)) await ajouterOeuvre(o);
+    const vu = (e) => choix.includes(e);
+    if (tous.some((e) => !vu(e) && estVu(o.id, e))) cocher(o, tous.filter((e) => !vu(e)), false);
+    cocher(o, choix, true, null);
+  }
+  if (enSaga && deja && deja.id !== o.id) await oterAvis(deja);
+  chargerPlateformes().then(() => (ici.id === o.id || ici.vue === A_VOIR) && !$("question").open && afficher());
+  afficher();
+  return choix === "garder" ? "Ajouté à ta liste « Pourquoi pas » ✓" : choix.length < tous.length ? "C'est noté ✓ La suite t'attend dans « À voir »." : avis.get(o.id).place ? `« ${o.titre} » : tout vu ✓` : enSaga ? `« ${o.titre} » ajouté dans « À placer » ✓` : undefined;
+}
+/** Renvoie les épisodes ou films vus, « garder » (rien vu), « seul » (ce film sans sa saga), ou null si la fenêtre est fermée. */
+function demander({ titre, enSaga, films, tous, vuAvant, commencee }) {
+  const fenetre = $("question");
+  return new Promise((repondre) => {
+    let choix = null;
+    const finir = (x) => { choix = x; fenetre.close(); };
+    fenetre.onclose = () => { fenetre.replaceChildren(); repondre(choix); };
+    const tete = (texte) => [el("button", { className: "fermer", onclick: () => fenetre.close() }, "Fermer"), el("h2", { id: "question-titre" }, titre), el("p", {}, texte)];
+    const cocherFilms = () => {
+      const cases = tous.map((e) => el("input", { type: "checkbox", checked: vuAvant.includes(e) }));
+      return [el("ul", {}, ...tous.map(([, n], i) => el("li", {}, el("label", {}, photo(films[n - 1].affiche, 185), el("span", {}, el("strong", {}, films[n - 1].nom), el("small", {}, films[n - 1].date.slice(0, 4))), cases[i])))),
+        el("button", { className: "fort", onclick: () => finir(cases.some((x) => x.checked) ? tous.filter((_, i) => cases[i].checked) : enSaga ? null : "garder") }, "Valider")];
+    };
+    const choisirDernier = () => {
+      const { champs, vusJusque } = choixDernier(titre, tous, films, vuAvant.at(-1));
+      return [el("div", { className: "place" }, ...champs, el("button", { className: "fort", onclick: () => finir(vusJusque()) }, "Valider"))];
+    };
+    const pasTout = () => {
+      fenetre.replaceChildren(...tete(films ? "Coche les films que tu as vus. Les autres t'attendront dans « À voir »." : "Quel est le dernier épisode que tu as vu ?"), ...(films ? cocherFilms() : choisirDernier()));
+      fenetre.querySelector("input, select").focus();
+    };
+    fenetre.replaceChildren(...tete(enSaga ? `Ce film fait partie d'une saga de ${tous.length} films. Tu as tout vu ?` : `${tous.length} ${films ? "films" : "épisodes"} sortis. Tu as tout vu ?`),
+      el("div", { className: "reponses" },
+        el("button", { className: "fort", onclick: () => finir(tous) }, "Oui, tout vu"),
+        el("button", { onclick: pasTout }, "Non, pas tout"),
+        ...(commencee ? [] : [el("button", { onclick: () => finir("garder") }, "Pas encore commencé")]),
+        ...(enSaga ? [el("button", { className: "lien", onclick: () => finir("seul") }, "Ajouter seulement ce film")] : [])));
+    fenetre.showModal();
+  });
 }
 /** Le titre quitte le catalogue si je l'ai ajouté et que personne ne s'en sert : sinon la base refuse, et c'est voulu. */
 async function quitterCatalogue(o) {
@@ -1797,7 +1910,7 @@ async function quitterCatalogue(o) {
 async function oterAvis(o) {
   lire(await base.from("avis").delete().eq("membre", moi).eq("oeuvre", o.id));
   avis.delete(o.id);
-  await quitterCatalogue(o);
+  if (!envies.has(o.id)) await quitterCatalogue(o);
 }
 const retirer = (o) =>
   tenter(async () => {
