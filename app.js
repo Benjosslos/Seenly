@@ -110,7 +110,7 @@ function aller(vers) {
   if ($("etat").querySelector("button")) dire(""); // « Annuler » ne concerne que la page quittée
   Object.assign(ici, { ecran: null, id: null, proposee: null }, vers);
   history.pushState({ ...ici }, "");
-  montrer(0);
+  montrer(0, Object.keys(vers).join() === "type"); // sans fondu entre catégories : il avalerait un clic rapide
 }
 addEventListener("popstate", ({ state }) => {
   if (!moi || !state) return;
@@ -119,7 +119,7 @@ addEventListener("popstate", ({ state }) => {
   if (ici.id && !oeuvres.has(ici.id)) ici.ecran = null; // titre retiré entre-temps
   montrer(y);
 });
-function montrer(y) {
+function montrer(y, direct = false) {
   if (ici.ecran === FICHE) {
     chargerReponses(ici.id);
     ouvrirSaison(ici.id, commence(ici.id) || !avis.has(ici.id) ? suivant(ici.id)?.[0] : null);
@@ -133,7 +133,7 @@ function montrer(y) {
     scrollTo(0, y);
     document.querySelector("#appli main").focus({ preventScroll: true });
   };
-  if (!document.startViewTransition || calme.matches) return peindre();
+  if (direct || !document.startViewTransition || calme.matches) return peindre();
   document.startViewTransition(peindre).ready.catch(() => {}); // fondu interrompu : sans gravité
 }
 

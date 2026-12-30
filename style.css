@@ -50,7 +50,8 @@ summary{cursor:pointer}
 
 /* Cadre de l'appli */
 #appli{position:relative;min-height:100dvh;padding-bottom:calc(5.2rem + var(--bas));background:linear-gradient(color-mix(in oklab,var(--lum) 60%,var(--nuit)),var(--nuit) 46rem)}
-#appli header{position:absolute;z-index:6;inset:calc(var(--haut) + .7rem) 1.1rem auto;display:flex;align-items:center;justify-content:space-between}
+#appli header>*{pointer-events:auto}
+#appli header{pointer-events:none;position:absolute;z-index:6;inset:calc(var(--haut) + .7rem) 1.1rem auto;display:flex;align-items:center;justify-content:space-between}
 #appli h1{font-size:2.1rem;text-shadow:0 1px 8px #0008}
 #retour{background:#170a0ecc;padding-left:.7rem}
 #retour::before{content:"";display:inline-block;width:.6em;height:.6em;margin-right:.45em;border:solid currentColor;border-width:0 0 2px 2px;rotate:45deg}
