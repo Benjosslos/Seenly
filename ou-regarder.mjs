@@ -5,8 +5,11 @@ import { globSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chercher, lireOffres, resumer } from "./plateformes.js";
 
+const champDe = (texte) => (nom) => texte.match(new RegExp(`^${nom}: *(.*)$`, "m"))?.[1].trim().replace(/^"(.*)"$/, "$1");
+export const lireTitre = (texte) => champDe(texte)("titre");
+
 export function lireFiche(texte) {
-  const champ = (nom) => texte.match(new RegExp(`^${nom}: *(.*)$`, "m"))?.[1].trim().replace(/^"(.*)"$/, "$1");
+  const champ = champDe(texte);
   const titre = champ("titre");
   const genre = champ("format").startsWith("série") ? "tv" : "movie";
   return {

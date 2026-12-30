@@ -13,7 +13,7 @@ const HORS_SAGA = {
   86055: [479455], // Men in Black: International
 };
 
-async function tmdb(chemin, params = {}) {
+export async function tmdb(chemin, params = {}) {
   const url = new URL(`https://api.themoviedb.org/3/${chemin}`);
   url.search = new URLSearchParams({ language: "fr-FR", ...params });
   const r = await fetch(url, {

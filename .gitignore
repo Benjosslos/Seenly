@@ -3,3 +3,5 @@ donnees.json
 CLAUDE.md
 .claude/
 import*.sql
+.session.json
+export.json
