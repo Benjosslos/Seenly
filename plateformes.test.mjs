@@ -1,7 +1,7 @@
 // Lancer : node --test
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { accord, decrire, lireOffres, noter, relever, servir } from "./plateformes.js";
+import { decrire, lireOffres, noter, servir } from "./plateformes.js";
 
 Object.assign(process.env, { SUPABASE_URL: "https://base", SUPABASE_SECRET_KEYS: '{"default":"cle-secrete"}', TMDB_TOKEN: "jeton" });
 const demander = (corps) => servir(new Request("https://f", { method: "POST", headers: { apikey: "publique", Authorization: "Bearer membre" }, body: JSON.stringify(corps) }));
@@ -17,7 +17,7 @@ function reseau(t, reponses) {
   });
   return appels;
 }
-const VIDE = { genres: [], keywords: { keywords: [] }, credits: { cast: [], crew: [] }, videos: { results: [] } };
+const VIDE = { genres: [], credits: { cast: [], crew: [] }, videos: { results: [] } };
 const dans = (jours) => new Date(Date.now() + jours * 24 * 3600 * 1000).toISOString();
 const FR = (...noms) => ({ ...VIDE, "watch/providers": { results: { FR: { link: "https://l", flatrate: noms.map((provider_name) => ({ provider_name, logo_path: `/${provider_name.toLowerCase()}.jpg` })) } } } });
 
@@ -78,9 +78,9 @@ test("conseils : réservés à un membre, lus à son nom, sans saga ni suite dé
   const fiche = (title, plus) => ({ title, release_date: "2000-01-01", genres: [{ id: 18, name: "Drame" }], overview: "", poster_path: null, ...FR("Netflix"), ...plus });
   const appels = reseau(t, {
     "https://base/rest/v1/avis": [
-      { place: 1, revoir: "Terminé, je le reverrais", oeuvres: { titre: "Alien (saga)", type: "Films", plateformes: { genre: "movie", tmdb: 1 } } },
-      { place: 2, revoir: "Abandonné", oeuvres: { titre: "Raté", type: "Films", plateformes: { genre: "movie", tmdb: 7 } } },
-      { place: 3, revoir: "Terminé, une fois suffit", gouts: { encore: ["Dragons"], personnes: [{ id: 8, nom: "Weaver", role: "acteur" }] }, oeuvres: { titre: "Vu", type: "Séries", plateformes: { genre: "tv", tmdb: 70, themes: [["Dragons", [12]]] } } },
+      { place: 1, oeuvres: { titre: "Alien (saga)", type: "Films", plateformes: { genre: "movie", tmdb: 1 } } },
+      { place: 2, oeuvres: { titre: "Second", type: "Films", plateformes: { genre: "movie", tmdb: 7 } } },
+      { place: 3, oeuvres: { titre: "Vu", type: "Séries", plateformes: { genre: "tv", tmdb: 70 } } },
     ],
     "https://base/rest/v1/envies": [{ oeuvres: { titre: "Refusé", type: "Films", plateformes: { genre: "movie", tmdb: 5 } } }],
     "https://api.themoviedb.org/3/movie/1?": fiche("Alien", { credits: { crew: [] }, recommendations: { results: [r(1, "Alien"), r(2, "Alien 3"), r(3, "Prometheus"), r(4, "Blade Runner"), r(5, "Autre nom")] } }),
@@ -88,41 +88,26 @@ test("conseils : réservés à un membre, lus à son nom, sans saga ni suite dé
     "https://api.themoviedb.org/3/collection/50": { parts: [{ id: 1 }, { id: 3 }] },
     "https://api.themoviedb.org/3/movie/4?": fiche("Blade Runner"),
     "https://api.themoviedb.org/3/movie/6?": fiche("Dragon", {}),
-    "https://api.themoviedb.org/3/movie/10?": fiche("Avatar", {}),
-    "https://api.themoviedb.org/3/person/8/": { cast: [{ ...r(10, "Avatar"), order: 2 }, { ...r(11, "Figurante"), order: 40 }], crew: [] },
-    "https://api.themoviedb.org/3/discover/movie?language=fr-FR&sort_by=vote_count.desc&vote_average.gte=6.8&with_keywords=12": { results: [r(6, "Dragon"), r(12, "Déjà passé")] },
+    "https://api.themoviedb.org/3/movie/7?": fiche("Second", { credits: { crew: [] }, recommendations: { results: [r(6, "Dragon"), r(12, "Déjà passé")] } }),
     "https://api.themoviedb.org/3/discover": { results: [] },
   });
   assert.equal((await demanderConseils()).status, 401);
   assert.equal(appels.length, 0);
   const conseils = await (await demanderConseils(session)).json();
-  assert.deepEqual(conseils.map((c) => [c.titre, c.raison, c.streaming]), [["Blade Runner", "Proche de : Alien", ["Netflix"]], ["Dragon", "Thème que tu aimes : dragons", ["Netflix"]], ["Avatar", "Avec Weaver", ["Netflix"]]]);
+  assert.deepEqual(conseils.map((c) => [c.titre, c.raison, c.streaming]), [["Blade Runner", "Proche de : Alien", ["Netflix"]], ["Dragon", "Proche de : Second", ["Netflix"]]]);
   for (const lecture of appels.slice(0, 2)) {
     assert.match(lecture.url, /membre=eq\.moi/);
     assert.equal(lecture.headers.Authorization, session);
   }
-  assert(!appels.some((a) => /movie\/[57]\?/.test(a.url)));
+  assert.match(appels[0].url, /avis\?select=place,oeuvres/); // le classement seul, sans les réponses au questionnaire
+  assert(!appels.some((a) => /movie\/5\?/.test(a.url)));
 });
 
-test("goûts : « Encore » rapproche, « Assez » et « Trop long » éloignent", () => {
-  const f = (noms, plus = {}) => ({ genres: [{ id: 18, name: "Drame" }], runtime: 100, keywords: { keywords: noms.map((name, id) => ({ id, name })) }, ...plus });
-  const gouts = relever([
-    { place: 1, gouts: { encore: ["Dragons"], ambiances: ["Sombre"], duree: "Trop long" }, oeuvres: { type: "Films", plateformes: { longueur: 170, themes: [["Dragons", [5]]] } } },
-    { place: 40, gouts: { assez: ["Zombies"], duree: "Trop long" }, oeuvres: { type: "Séries", plateformes: { longueur: 3 } } },
-    { place: 2, oeuvres: { type: "Films", plateformes: null } },
-  ], "Films");
-  assert.deepEqual([gouts.tropLong, gouts.numeros.get("Dragons")], [170, [5]]);
-  assert.equal(accord(f([]), gouts), 1);
-  assert(accord(f(["dragon", "grim"]), gouts) > accord(f(["dragon"]), gouts) && accord(f(["dragon"]), gouts) > 1);
-  assert(accord(f(["zombie"]), gouts) < 0.5);
-  assert.equal(accord(f([], { runtime: 180 }), gouts), 0.6);
-});
-
-test("fiche : acteurs pour un film, studio pour un dessin animé, genres après les thèmes", () => {
+test("fiche : acteurs pour un film, studio pour un dessin animé", () => {
   const f = { ...VIDE, title: "T", release_date: "2010-07-16", runtime: 148, poster_path: "/a", backdrop_path: "/f", overview: "", genres: [{ id: 28, name: "Action" }], production_companies: [{ id: 3, name: "Pixar" }],
-    keywords: { keywords: [{ id: 1, name: "heist" }, { id: 2, name: "bank robbery" }, { id: 9, name: "inconnu" }] }, credits: { cast: [{ id: 7, name: "Leo" }], crew: [{ id: 5, name: "Nolan", job: "Director" }] } };
+    credits: { cast: [{ id: 7, name: "Leo" }], crew: [{ id: 5, name: "Nolan", job: "Director" }] } };
   const film = decrire(f);
-  assert.deepEqual([film.annee, film.duree, film.auteur, film.themes], ["2010", "2 h 28", "Nolan", [["Casse et arnaque", [1, 2]], ["Action", []]]]);
+  assert.deepEqual([film.annee, film.duree, film.auteur, film.genres], ["2010", "2 h 28", "Nolan", ["Action"]]);
   assert.deepEqual(film.personnes.map((p) => [p.nom, p.role]), [["Nolan", "réalisation"], ["Leo", "acteur"]]);
   assert.deepEqual(decrire({ ...f, genres: [{ id: 16, name: "Animation" }] }).personnes.map((p) => p.role), ["réalisation", "studio"]);
 });

@@ -8,7 +8,6 @@ const PAS_FINI = "Pas fini, je continue";
 const REVOIR = ["Terminé, je le reverrais", "Terminé, une fois suffit", PAS_FINI, "Abandonné"];
 // Choix proposés quand un titre n'a pas les siens.
 const FORTS = ["Histoire et univers", "Personnages", "Animation et visuel", "Émotion ou musique", "Intrigue et suspense", "Ambiance et réalisation", "Humour", "Combats et action"];
-const AMBIANCES = ["Tendue", "Sombre", "Spectaculaire", "Émouvante", "Drôle", "Étrange"]; // les mêmes que dans plateformes.js
 const FAIBLES = ["Longueurs ou remplissage", "Rythme", "Scénario trop prévisible", "Personnages", "Animation ou visuel", "Fin", "Saisons de trop", "Rien"];
 
 const $ = (id) => document.getElementById(id);
@@ -65,7 +64,9 @@ async function charger() {
 
 const aRanger = new Set(); // catégories dont l'ordre reste à enregistrer
 let envoiEnCours = false;
+let aDemander = null; // titre qui vient d'être placé : proposer d'en dire un mot, une seule fois
 function ranger(type, ids) {
+  aDemander = ids.find((id) => avis.get(id).place === null) ?? aDemander;
   ids.forEach((id, i) => (avis.get(id).place = i + 1));
   aRanger.add(type);
   afficher();
@@ -162,9 +163,11 @@ function afficherListe() {
   const liste = classes(type);
   const file = enAttente(type);
   const ids = liste.map((a) => a.oeuvre);
-  const sansAvis = oeuvres.get(liste.find((a) => !a.revoir)?.oeuvre);
-  $("invite").hidden = !sansAvis;
-  if (sansAvis) $("invite").replaceChildren(`Qu'as-tu pensé de « ${sansAvis.titre} » ?`, el("button", { className: "fort", onclick: () => modifier(sansAvis.id) }, "Donner mon avis"));
+  const sansAvis = avis.get(aDemander)?.revoir === "" && oeuvres.get(aDemander);
+  $("invite").hidden = sansAvis?.type !== type;
+  if (sansAvis) $("invite").replaceChildren(`Qu'as-tu pensé de « ${sansAvis.titre} » ?`, el("span", { className: "choix" },
+    el("button", { className: "fort", onclick: () => modifier(sansAvis.id) }, "Donner mon avis"),
+    el("button", { onclick: () => { aDemander = null; $("invite").hidden = true; } }, "Passer")));
   $("vide").hidden = liste.length + file.length > 0;
   $("attente").hidden = !file.length;
   $("file").replaceChildren(...file.map((a, i) => ligne(a, i, ids)));
@@ -374,7 +377,7 @@ function vueFiche(o) {
     return reponse ?? message;
   });
   const actions = mien
-    ? [...(mien.place ? [el("button", { className: "fort", onclick: () => modifier(o.id) }, icone("crayon"), mien.revoir ? "Modifier mon avis" : "Donner mon avis")] : []),
+    ? [...(mien.place ? [el("button", { className: "fort", onclick: () => modifier(o.id) }, icone("crayon"), mien.revoir || mien.note || mien.forts.length || mien.faibles.length ? "Modifier mon avis" : "Donner mon avis")] : []),
        choixPlace(o, classes(o.type).map((a) => a.oeuvre)),
        ...(mien.place ? [] : [bouton("Retirer", async () => { await retirer(o); if (!avis.has(o.id)) history.back(); })])]
     : [bouton("Je l'ai vu", enregistrer(() => ajouterTitre(o.type, o.titre), "Choisis maintenant sa place."), true),
@@ -447,7 +450,7 @@ function aimesParAmis(type) {
   for (const a of siens) total[a.membre] = (total[a.membre] ?? 0) + 1;
   const trouves = new Map();
   for (const a of siens.sort(parPlace)) {
-    if (((avis.has(a.oeuvre) || envies.has(a.oeuvre)) && !rendues.has(cleDe(a.oeuvre))) || a.revoir === "Abandonné" || a.place > Math.ceil(total[a.membre] / 2)) continue;
+    if (((avis.has(a.oeuvre) || envies.has(a.oeuvre)) && !rendues.has(cleDe(a.oeuvre))) || a.place > Math.ceil(total[a.membre] / 2)) continue;
     trouves.set(a.oeuvre, [...(trouves.get(a.oeuvre) ?? []), a]);
   }
   return [...trouves].sort(([, x], [, y]) => y.length - x.length || x[0].place - y[0].place);
@@ -470,17 +473,14 @@ const scene = el("div", { id: "scene" });
 const pile = el("div", { id: "pile" });
 const bilan = el("p", { id: "bilan", role: "status" });
 const listeEnvies = el("button", { id: "envies", onclick: () => aller({ ecran: ENVIES }) });
-const affiner = el("button", { onclick: () => modifier(aAffiner().oeuvre) }, "Affiner mes conseils");
 scene.append(
-  el("div", { id: "lueur", "aria-hidden": "true" }), el("div", { className: "tete" }, affiner, listeEnvies), pile, bilan,
+  el("div", { id: "lueur", "aria-hidden": "true" }), el("div", { className: "tete" }, listeEnvies), pile, bilan,
   el("div", { className: "gestes" }, ...Object.entries(SENS).map(([sens, s]) => el("button", { className: sens, onclick: () => lancer(sens) }, icone(sens), s.texte))));
 // Sur iPhone, la page descend avec le doigt malgré touch-action. On l'en empêche, sauf pour lire un résumé plus long que la carte.
 scene.addEventListener("touchmove", (e) => {
   const texte = e.target.closest(".retournee .verso");
   if (e.cancelable && !(texte?.scrollHeight > texte?.clientHeight)) e.preventDefault();
 }, { passive: false });
-/** Mon titre le mieux classé qui n'a pas encore répondu aux questions utiles aux conseils. */
-const aAffiner = () => classes(ici.type).find((a) => !Object.keys(a.gouts ?? {}).length);
 
 function afficherPaquet() {
   affiche = null;
@@ -498,7 +498,6 @@ function afficherPaquet() {
   if (!devant.length) pile.append(finDuPaquet(recus));
   const voulues = [...envies.values()].filter((e) => !e.refus).length;
   listeEnvies.textContent = `Pourquoi pas (${voulues})`;
-  affiner.hidden = !aAffiner();
   for (const b of scene.querySelectorAll(".gestes button")) b.disabled = !devant.length;
   projeter(devant[0] ?? {});
   if (cartes.length < 5 && Array.isArray(recus) && !epuisees.has(ici.type) && classes(ici.type).length) chargerConseils(ici.type, true);
@@ -507,7 +506,7 @@ function afficherPaquet() {
 function finDuPaquet(recus) {
   const cherche = recus === undefined || recus === RECHERCHE || enRenfort.has(ici.type);
   const texte = cherche ? RECHERCHE : typeof recus === "string" ? recus
-    : classes(ici.type).length ? "Tu as fait le tour ! Réponds aux questions sur tes titres préférés pour recevoir d'autres idées." : "Classe au moins un titre de cette catégorie pour recevoir des conseils.";
+    : classes(ici.type).length ? "Tu as fait le tour ! Place d'autres titres dans ton classement pour recevoir de nouvelles idées." : "Classe au moins un titre de cette catégorie pour recevoir des conseils.";
   const recommencer = () => {
     if (Array.isArray(recus)) localStorage.removeItem(PASSEES());
     epuisees.delete(ici.type);
@@ -791,12 +790,11 @@ function afficherQuestions(o) {
   if (affiche === o.id) return; // ne pas effacer ce qui est en train d'être tapé
   affiche = o.id;
   const a = avis.get(o.id);
-  if (!brouillons.has(o.id)) brouillons.set(o.id, { forts: a.forts, faibles: a.faibles, revoir: a.revoir, ou_en: a.ou_en, note: a.note, gouts: { encore: [], assez: [], personnes: [], ambiances: [], duree: "", ...a.gouts }, etape: 0 });
+  if (!brouillons.has(o.id)) brouillons.set(o.id, { forts: a.forts, faibles: a.faibles, revoir: a.revoir, ou_en: a.ou_en, note: a.note, etape: 0 });
   poserQuestion(o);
 }
 function poserQuestion(o) {
   const b = brouillons.get(o.id);
-  const f = fiche(o.id);
   const basculer = (liste, x) => (liste.includes(x) ? liste.filter((y) => y !== x) : [...liste, x]);
   const refaire = (action) => (e) => {
     action();
@@ -809,23 +807,11 @@ function poserQuestion(o) {
   const un = (objet, champ, liste) => choix(liste, (x) => objet[champ] === x, (x) => (objet[champ] = objet[champ] === x ? "" : x));
   const saisie = (balise, champ, titre, proprietes) => el("label", {}, titre, el(balise, { value: b[champ], oninput: (e) => (b[champ] = e.target.value), ...proprietes }));
 
-  const g = b.gouts;
-  const themes = [...new Set([...(f.themes ?? []).map(([nom]) => nom), ...g.encore, ...g.assez])];
-  const gens = [...new Map([...(f.personnes ?? []), ...g.personnes].map((p) => [`${p.role === "studio"}/${p.id}`, p])).values()];
   const avecOu = [A_JOUR, PAS_FINI].includes(b.revoir);
   const questions = [
-    ...(themes.length ? [["Tu veux retrouver ça ailleurs ?", "« Encore » si tu en redemandes, « Assez » si tu t'en passerais. Laisse le reste.", el("ul", { className: "encore" }, ...themes.map((t) => {
-      const bouton = (texte, champ, autre) => el("button", { "aria-label": `${texte} : ${t}`, "aria-pressed": g[champ].includes(t), onclick: refaire(() => { g[champ] = basculer(g[champ], t); g[autre] = g[autre].filter((x) => x !== t); }) }, texte);
-      return el("li", {}, el("span", {}, t), bouton("Encore", "encore", "assez"), bouton("Assez", "assez", "encore"));
-    }))]] : []),
-    ...(gens.length ? [["Qui veux-tu retrouver ?", "Je chercherai leurs autres titres.", el("div", { className: "choix" }, ...gens.map((p) => {
-      const pris = g.personnes.some((x) => x.id === p.id && x.role === p.role);
-      return el("button", { "aria-pressed": pris, onclick: refaire(() => (g.personnes = pris ? g.personnes.filter((x) => !(x.id === p.id && x.role === p.role)) : [...g.personnes, p])) }, p.nom, ...(p.role === "acteur" ? [] : [el("small", {}, ` ${p.role}`)]));
-    }))]] : []),
     ["Ce qui t'a le plus plu", "Autant de réponses que tu veux.", plusieurs(b, "forts", o.forts, FORTS)],
-    ["L'ambiance et la durée", "Quelle ambiance as-tu aimée ?", plusieurs(g, "ambiances", AMBIANCES), el("p", {}, "Et la durée ?"), un(g, "duree", ["Trop long", "Juste bien", "J'en voulais plus"])],
     ["Ce qui t'a le moins plu", "Autant de réponses que tu veux.", plusieurs(b, "faibles", o.faibles, FAIBLES)],
-    ["Tu le reverrais ?", texteSuite(o) || "Une seule réponse, la seule obligatoire.", un(b, "revoir", o.suite_etat === "fini" && b.revoir !== A_JOUR ? REVOIR : [A_JOUR, ...REVOIR]),
+    ["Tu le reverrais ?", texteSuite(o) || "Une seule réponse.", un(b, "revoir", o.suite_etat === "fini" && b.revoir !== A_JOUR ? REVOIR : [A_JOUR, ...REVOIR]),
       ...(avecOu ? [saisie("input", "ou_en", "Tu en es où ? (facultatif)", { maxLength: 200, placeholder: "ex. saison 2, épisode 5" })] : []),
       saisie("textarea", "note", "Autre chose ? (facultatif)", { rows: 2, maxLength: 2000 })],
   ];
@@ -838,7 +824,7 @@ function poserQuestion(o) {
     if (!calme.matches) $("volet").querySelector(".question").animate([{ opacity: 0, translate: `${pas * 40}px 0px` }, { opacity: 1, translate: "0px 0px" }], { duration: 260, easing: "ease-out" });
     $("volet").querySelector("h2").focus({ preventScroll: true });
   };
-  const envoyer = el("button", { className: "fort", disabled: !b.revoir, onclick: () => envoyerAvis(o.id, b, envoyer) }, "Enregistrer mon avis");
+  const envoyer = el("button", { className: "fort", onclick: () => envoyerAvis(o.id, b, envoyer) }, "Enregistrer mon avis");
   $("volet").replaceChildren(
     el("div", { className: "avance", role: "img", "aria-label": `Question ${n + 1} sur ${questions.length}` }, ...questions.map((_, i) => el("i", { className: i <= n ? "fait" : "" }))),
     el("div", { className: "question" }, el("p", { className: "petit" }, `${o.titre}, question ${n + 1} sur ${questions.length}`), el("h2", { tabIndex: -1 }, titre), el("p", { className: "petit" }, aide), ...corps),
@@ -851,8 +837,7 @@ async function envoyerAvis(id, { etape, ...b }, bouton) {
     lire(await base.from("avis").update(reponses).eq("membre", moi).eq("oeuvre", id).select().single());
     Object.assign(avis.get(id), reponses);
     brouillons.delete(id);
-    conseils.clear(); // ils dépendent de ces réponses
-    epuisees.clear();
+    aDemander = null;
     history.back();
   });
   bouton.disabled = false;

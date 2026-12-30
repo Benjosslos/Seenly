@@ -46,108 +46,15 @@ export async function chercher(genres, titre, { annee, animation } = {}) {
   return choix && { genre: choix.genre, id: choix.id, nom: choix.noms[0], exact: Boolean(exact) };
 }
 
-// --- Fiche d'un titre : images, équipe, thèmes ---
+// --- Fiche d'un titre : images, équipe, bande-annonce, saisons ---
 
 /** Tout ce que decrire() lit, en une demande. `cle` : « movie/27205 » ou « tv/1396 ». */
 const detailler = (cle) =>
-  tmdb(cle, { append_to_response: "watch/providers,keywords,credits,videos" + (cle.startsWith("movie/") ? ",release_dates" : ""), include_video_language: "fr,en,null" });
-// Nom affiché dans le questionnaire → thèmes TMDB (en anglais) qu'il regroupe.
-const THEMES = {
-  "Rêves et subconscient": ["dreams", "dream", "dream world", "subconscious", "nightmare"],
-  "Casse et arnaque": ["heist", "bank robbery", "robbery", "bank heist", "con artist", "con man", "thief", "theft", "scam"],
-  "Manipulation et trahison": ["manipulation", "betrayal", "deception", "blackmail", "mind game", "mind games", "lie", "psychological warfare"],
-  "Complot et société secrète": ["conspiracy", "secret society", "secret organization", "conspiracy theory", "cult"],
-  "Souvenirs et mémoire": ["memory", "amnesia", "memory loss", "memories", "lost memory"],
-  "Espionnage": ["spy", "espionage", "secret agent", "undercover", "undercover agent", "cia", "secret mission", "assassin", "hitman"],
-  "Mondes parallèles": ["parallel world", "parallel universe", "multiverse", "alternate reality", "alternate universe", "alternate dimension", "portal"],
-  "Réalité virtuelle et jeux vidéo": ["virtual reality", "simulated reality", "video game", "based on video game", "gamer", "mmorpg", "simulation"],
-  "Voyage dans le temps": ["time travel", "time loop", "time-manipulation", "time warp", "alternate timeline", "time machine", "changing the past or future"],
-  "Espace": ["space travel", "space", "spacecraft", "astronaut", "space station", "space opera", "planet", "outer space", "space adventure", "spaceship"],
-  "Extraterrestres": ["alien", "alien invasion", "alien life-form", "alien planet", "alien race", "extraterrestrial"],
-  "Robots et intelligence artificielle": ["artificial intelligence (a.i.)", "robot", "giant robot", "man vs machine", "android", "mecha", "cyborg", "killer robot"],
-  "Monde en ruine ou totalitaire": ["dystopia", "post-apocalyptic future", "post-apocalyptic", "apocalypse", "end of the world", "totalitarian regime", "totalitarianism"],
-  "Survie": ["survival", "survival horror", "race against time", "island", "deserted island", "airplane crash", "isolation"],
-  "Jeu mortel": ["survival game", "death game", "deadly game", "death match", "battle royale", "survival competition", "social experiment", "game"],
-  "Huis clos et prise d'otages": ["trapped", "hostage situation", "hostage", "phone call", "emergency", "huis clos", "stockholm syndrome", "boat", "airplane", "flight", "one night"],
-  "Addiction": ["drug addiction", "addiction", "drug use", "alcoholism"],
-  "Médecine": ["hospital", "medical drama", "doctor", "medicine", "surgeon"],
-  "Clones et corps modifiés": ["human clone", "clone", "genetics", "body swap", "shrinking", "transhumanism"],
-  "Vengeance": ["revenge", "vengeance"],
-  "Enquête": ["investigation", "detective", "murder investigation", "police", "mystery", "private detective", "whodunit", "police detective", "missing person", "fbi"],
-  "Tueurs et psychopathes": ["serial killer", "psychopath", "sadism", "murder", "sociopath", "psychological thriller"],
-  "Folie et double identité": ["split personality", "dual identity", "alter ego", "dissociative identity disorder", "insanity", "mental illness", "schizophrenia", "mental institution", "paranoia", "hallucination", "insomnia"],
-  "Récit à puzzle": ["plot twist", "twist", "nonlinear timeline", "surprise ending", "multiple storylines", "unreliable narrator", "flashback", "high concept"],
-  "Super-héros": ["superhero", "superhero team", "secret identity", "teen superhero", "marvel cinematic universe (mcu)", "masked superhero", "dc universe", "hero"],
-  "Super-pouvoirs": ["super power", "superhuman", "superhuman abilities", "superhuman strength", "telekinesis", "mutant", "powers", "transformation"],
-  "Antihéros et hors-la-loi": ["anti hero", "outlaw", "vigilante", "bounty hunter", "fugitive"],
-  "Grands méchants": ["villain", "super villain", "supervillain"],
-  "Magie": ["magic", "wizard", "witch", "sorcery", "spell", "witchcraft", "magical creature", "sorcerer"],
-  "Magiciens et illusions": ["magician", "magic trick", "illusion", "illusionist", "magic show"],
-  "Démons et esprits": ["demon", "youkai", "spirit", "ghost", "exorcism", "curse", "demon hunter", "undead", "devil", "possession", "demon slayer", "hell", "spirits"],
-  "Vampires et loups-garous": ["vampire", "werewolf"],
-  "Zombies": ["zombie", "zombie apocalypse"],
-  "Monstres et créatures": ["monster", "kaiju", "giant monster", "creature", "dinosaur", "giant", "man eating monster", "cannibal"],
-  "Dragons": ["dragon"],
-  "Univers fantastique": ["fantasy world", "sword and sorcery", "high fantasy", "fantasy", "urban fantasy", "elves", "fairy tale", "kingdom"],
-  "Fantasy sombre": ["dark fantasy"],
-  "Renaître dans un autre monde": ["isekai", "reincarnation"],
-  "Dieux et mythologie": ["mythology", "japanese mythology", "greek mythology", "norse mythology", "gods", "god", "olympus"],
-  "Arts martiaux": ["martial arts", "kung fu", "karate", "martial arts tournament"],
-  "Combats": ["fighting", "battle", "combat", "fight", "warrior", "final showdown"],
-  "Sabres et épées": ["swordplay", "katana", "sword", "samurai", "sword fight", "swordsman", "ninja"],
-  "Tournois et rivalités": ["tournament", "rivalry", "competition", "high school rivalry", "rival"],
-  "Sport": ["sports", "volleyball", "football (soccer)", "basketball", "boxing", "team sports", "sport"],
-  "Se dépasser": ["training", "underdog", "self improvement", "overcoming obstacles", "mentor", "self-discovery", "perseverance"],
-  "Guerre": ["war", "world war ii", "military", "soldier", "army", "nazi", "rebellion", "revolution"],
-  "Pouvoir et politique": ["politics", "corruption", "empire", "political intrigue", "royalty", "government", "power struggle", "class differences"],
-  "Mafia et trafics": ["organized crime", "gangster", "mafia", "criminal", "crime boss", "drug dealer", "drug trafficking", "drugs", "drug cartel", "yakuza", "gang", "crime family"],
-  "Prison et évasion": ["prison", "prison escape", "prison break", "escape", "escape from prison", "prisoner"],
-  "Voitures et courses": ["street race", "car race", "racing", "fast car", "illegal racing", "car", "cars", "car chase", "motorsport"],
-  "Western": ["western", "spaghetti western", "cowboy", "wild west"],
-  "Injustice et racisme": ["slavery", "racism", "social injustice", "slave", "bullying", "discrimination", "seven deadly sins"],
-  "Mer et trésors": ["pirate", "ship", "ocean", "sea", "treasure", "treasure hunt", "sea monster", "underwater"],
-  "Grande aventure": ["adventure", "travel", "expedition", "quest", "journey", "road trip", "adventurer", "exploration", "jungle"],
-  "Amitié": ["friendship", "friends", "best friend", "buddy", "group of friends", "male friendship", "imaginary friend"],
-  "Famille": ["family", "family relationships", "dysfunctional family", "brother sister relationship", "sibling relationship", "father daughter relationship", "parent child relationship", "brother brother relationship", "father son relationship", "mother daughter relationship", "mother son relationship", "orphan", "adoption", "single father"],
-  "Histoire d'amour": ["romance", "love", "love triangle", "first love", "falling in love", "romantic", "forbidden love", "love at first sight"],
-  "Grandir": ["coming of age", "teenage girl", "growing up", "adolescence", "teenager", "childhood", "running away"],
-  "Vie d'école": ["school", "school life", "high school", "japanese high school", "high school student", "elementary school", "boarding school", "teacher", "college"],
-  "Tragédie et deuil": ["tragedy", "death", "grief", "loss of loved one", "sadness", "sacrifice", "depression", "suicide"],
-  "Sens de la vie": ["philosophical", "philosophy", "existentialism", "meaning of life", "life after death", "nihilism", "religion", "afterlife", "psychological"],
-  "Satire et humour noir": ["satire", "dark comedy", "parody", "black humor", "social satire", "satirical", "adult animation"],
-  "Musique": ["musical", "musician", "music", "singer", "singing", "band", "jazz", "rock music"],
-  "Animaux": ["pets", "cat", "dog", "anthropomorphism", "talking animal", "animals", "panda", "insect", "bee", "ant", "animal", "fish"],
-  "Horreur": ["horror", "body horror", "haunted house", "psychological horror"],
-  "Violence crue": ["gore", "violence", "brutality", "mutilation", "cruelty", "extreme violence", "graphic violence", "torture", "blood"],
-  "Époque historique": ["historical", "period drama", "medieval", "middle ages", "historical fiction", "taisho period", "feudal japan", "edo period", "19th century", "ancient greece"],
-  "Science et inventions": ["scientist", "science", "invention", "inventor", "quantum mechanics", "experiment", "nasa", "mad scientist", "human experimentation", "alchemy"],
-  "Cyberpunk et steampunk": ["cyberpunk", "steampunk", "hacker"],
-  "Élu et destin": ["chosen one", "destiny", "prophecy", "saving the world", "savior"],
-  "Vie quotidienne": ["slice of life", "iyashikei", "neighbor", "roommates"],
-  "Histoire vraie": ["based on true story", "biography", "true crime"],
-};
-const THEME_DE = new Map(Object.entries(THEMES).flatMap(([nom, motsCles]) => motsCles.map((m) => [m, nom])));
-// Ambiance du questionnaire → mots TMDB qui la décrivent.
-const AMBIANCES = {
-  Tendue: ["suspenseful", "intense", "tense", "anxious", "aggressive", "psychological thriller", "thriller", "suspense", "exciting"],
-  Sombre: ["dark", "somber", "depressing", "disheartening", "neo-noir", "tragedy", "dark fantasy", "ominous", "grim", "disturbed", "cynical", "sinister"],
-  Spectaculaire: ["bold", "awestruck", "audacious", "excited", "exhilarated", "grand", "epic", "wonder", "admiring"],
-  Émouvante: ["sentimental", "sincere", "gentle", "empathetic", "compassionate", "hopeful", "inspirational", "nostalgic", "tearjerker", "adoring", "bittersweet", "melodramatic"],
-  Drôle: ["hilarious", "amused", "playful", "lighthearted", "cheerful", "joyful", "joyous", "comedy", "witty", "absurd", "parody"],
-  Étrange: ["whimsical", "bewildered", "surreal", "surrealism", "ambiguous", "complex", "philosophical", "questioning", "mind-bending", "mysterious", "allegory", "psychological"],
-};
+  tmdb(cle, { append_to_response: "watch/providers,credits,videos" + (cle.startsWith("movie/") ? ",release_dates" : ""), include_video_language: "fr,en,null" });
 const GENRES_FR = { "Action & Adventure": "Action et aventure", "Science-Fiction & Fantastique": "Science-fiction et fantastique", "War & Politics": "Guerre et politique", Kids: "Jeunesse" };
-const motsCles = (f) => f.keywords.keywords ?? f.keywords.results;
 const auteurDe = (f) => f.created_by?.[0] ?? f.credits.crew.find((c) => c.job === "Director");
 const nomsGenres = (f) => f.genres.filter((g) => g.id !== ANIMATION).map((g) => GENRES_FR[g.name] ?? g.name);
 
-/** Thèmes d'une fiche TMDB, puis ses genres : [[nom affiché, numéros TMDB], …]. */
-function themesDe(f) {
-  const themes = new Map();
-  for (const { id, name } of motsCles(f)) if (THEME_DE.has(name)) themes.set(THEME_DE.get(name), [...(themes.get(THEME_DE.get(name)) ?? []), id]);
-  for (const nom of nomsGenres(f)) if (!themes.has(nom)) themes.set(nom, []);
-  return [...themes];
-}
 /** Bandes-annonces sur YouTube : en français d'abord, et les plus anciennes, qui n'en disent pas trop sur la suite d'une série. */
 function bandesDe(f) {
   const rang = (v) => [v.type !== "Trailer", v.iso_639_1 !== "fr", !v.official].map(Number).join("") + v.published_at;
@@ -194,7 +101,7 @@ export function decrire(f) {
       ...(auteur ? [{ id: auteur.id, nom: auteur.name, role: f.created_by?.length ? "création" : "réalisation" }] : []),
       ...(anime ? f.production_companies.slice(0, 2).map((c) => ({ id: c.id, nom: c.name, role: "studio" })) : f.credits.cast.slice(0, 5).map((c) => ({ id: c.id, nom: c.name, role: "acteur" }))),
     ],
-    themes: themesDe(f).slice(0, 8), bande: bandesDe(f)[0] ?? null,
+    bande: bandesDe(f)[0] ?? null,
     ...(f.seasons ? suivreSerie(f) : { prochain: sortie > aujourdhui() ? { date: sortie, nom: f.title } : null }),
   };
 }
@@ -243,9 +150,8 @@ async function lireSaison(cle) {
   return { nom: name, episodes: episodes.map((e) => ({ n: e.episode_number, nom: e.name, date: e.air_date, minutes: e.runtime, image: e.still_path, resume: e.overview })) };
 }
 
-// --- Conseils : titres proches des préférés, mêmes réalisateurs, genres aimés, bien notés par le public ---
+// --- Conseils, d'après le classement seul : titres proches des préférés, mêmes réalisateurs, genres aimés, bien notés par le public ---
 
-const POIDS = { "Terminé, une fois suffit": 0.5, Abandonné: 0 }; // les autres réponses comptent en entier
 const SUITES = new Set(Object.values(HORS_SAGA).flat().map((id) => `movie/${id}`)); // TMDB ne les relie pas à leur saga
 const ANIMATION = 16;
 const estAnime = (r) => r.genre_ids.includes(ANIMATION);
@@ -265,44 +171,11 @@ function qualite(r) {
 }
 
 /**
- * Goûts tirés des questionnaires : thèmes, ambiances et personnes → poids (plus fort pour un titre mieux classé, négatif pour « Assez »).
- * `tropLong` : longueur du plus court titre de cette catégorie jugé trop long.
- */
-export function relever(avis, type) {
-  const g = { themes: new Map(), numeros: new Map(), ambiances: new Map(), personnes: new Map(), tropLong: Infinity };
-  const ajouter = (carte, cle, poids) => carte.set(cle, (carte.get(cle) ?? 0) + poids);
-  for (const { place, gouts, oeuvres } of avis) {
-    if (!gouts) continue;
-    const poids = 4 / ((place ?? 20) + 3);
-    const { themes = [], longueur } = oeuvres.plateformes ?? {};
-    for (const [nom, numeros] of themes ?? []) g.numeros.set(nom, [...new Set([...(g.numeros.get(nom) ?? []), ...numeros])]);
-    for (const t of gouts.encore ?? []) ajouter(g.themes, t, poids);
-    for (const t of gouts.assez ?? []) ajouter(g.themes, t, -1);
-    for (const x of gouts.ambiances ?? []) ajouter(g.ambiances, x, poids);
-    for (const p of gouts.personnes ?? []) g.personnes.set(`${p.role === "studio"}/${p.id}`, { ...p, poids: (g.personnes.get(`${p.role === "studio"}/${p.id}`)?.poids ?? 0) + poids });
-    if (gouts.duree === "Trop long" && oeuvres.type === type && longueur) g.tropLong = Math.min(g.tropLong, longueur);
-  }
-  return g;
-}
-/** Multiplicateur d'un candidat selon les goûts relevés : au-dessus de 1, il leur ressemble. */
-export function accord(f, gouts) {
-  const noms = new Set(motsCles(f).map((m) => m.name));
-  let n = 1;
-  for (const [nom] of themesDe(f)) {
-    const poids = gouts.themes.get(nom) ?? 0;
-    n *= poids < 0 ? 0.4 : 1 + Math.min(poids, 1) * 0.35;
-  }
-  for (const [nom, poids] of gouts.ambiances) if (AMBIANCES[nom]?.some((m) => noms.has(m))) n *= 1 + Math.min(poids, 1) * 0.2;
-  return (f.runtime || f.number_of_seasons || 0) >= gouts.tropLong ? n * 0.6 : n;
-}
-
-/**
  * Note et trie les candidats.
  * `sources`, une par titre aimé : { titre, poids, genres, proches, auteur, deLui }. `populaires` : bien notés dans les genres aimés.
- * `pistes`, tirées du questionnaire : { poids, raison, films }.
  * `refuser(r)` : déjà vu, ou pas la bonne catégorie.
  */
-export function noter(sources, populaires, refuser, pistes = []) {
+export function noter(sources, populaires, refuser) {
   const gouts = new Map();
   for (const s of sources) for (const g of s.genres) gouts.set(g, (gouts.get(g) ?? 0) + s.poids);
   const max = Math.max(...gouts.values());
@@ -310,7 +183,7 @@ export function noter(sources, populaires, refuser, pistes = []) {
   const ajouter = (r, note, sorte, raison) => {
     if (refuser(r) || r.vote_count < 100) return;
     const cle = `${r.media_type}/${r.id}`;
-    const c = candidats.get(cle) ?? { cle, r, note: 0, piste: [], auteur: [], proche: [] };
+    const c = candidats.get(cle) ?? { cle, r, note: 0, auteur: [], proche: [] };
     c.note += note;
     if (sorte) c[sorte].push(raison);
     candidats.set(cle, c);
@@ -319,7 +192,6 @@ export function noter(sources, populaires, refuser, pistes = []) {
     s.proches.forEach((r, i) => ajouter(r, s.poids * (1 - i / 40), "proche", s.titre)); // du plus proche au moins proche
     for (const r of s.deLui) ajouter(r, s.poids * 0.8, "auteur", `${s.auteur}, comme ${s.titre}`);
   }
-  for (const p of pistes) p.films.forEach((r, i) => ajouter(r, p.poids * (1 - i / 40), "piste", p.raison));
   for (const r of populaires) ajouter(r, 0.1);
   for (const c of candidats.values()) {
     const genres = c.r.genre_ids.reduce((n, g) => n + (gouts.get(g) ?? 0) / max, 0) / (c.r.genre_ids.length || 1);
@@ -341,12 +213,11 @@ export async function conseiller(type, avis, sauf = []) {
     return vus.has(`${r.media_type}/${r.id}`) || titres.some((x) => nom === x || nom.startsWith(x + " ")); // « Titre 2 » après « Titre »
   };
   const aimes = avis
-    .filter((a) => a.oeuvres.type === type && a.place && cle(a) && (POIDS[a.revoir] ?? 1))
+    .filter((a) => a.oeuvres.type === type && a.place && cle(a))
     .sort((a, b) => a.place - b.place)
     .slice(0, 10);
   if (!aimes.length) return [];
 
-  const gouts = relever(avis, type);
   const noms = new Map();
   const sources = await Promise.all(
     aimes.map(async (a, i) => {
@@ -355,7 +226,7 @@ export async function conseiller(type, avis, sauf = []) {
       const auteur = auteurDe(fiche);
       const oeuvre = auteur ? await tmdb(`person/${auteur.id}/combined_credits`) : { crew: [] };
       return {
-        titre: nomSeul(a.oeuvres.titre), poids: (POIDS[a.revoir] ?? 1) / (i + 4), genres: fiche.genres.map((g) => g.id),
+        titre: nomSeul(a.oeuvres.titre), poids: 1 / (i + 4), genres: fiche.genres.map((g) => g.id),
         proches: fiche.recommendations.results, auteur: auteur?.name, deLui: oeuvre.crew.filter((c) => ["Director", "Creator"].includes(c.job)),
       };
     }),
@@ -365,30 +236,14 @@ export async function conseiller(type, avis, sauf = []) {
   for (const s of sources) for (const g of s.genres) if (g !== ANIMATION) compte.set(g, (compte.get(g) ?? 0) + s.poids);
   const preferes = [...compte].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([g]) => g);
   const filtre = type.includes("nimés") ? { with_genres: ANIMATION, ...(type === "Animés" && { with_original_language: "ja" }) } : { with_genres: preferes.join("|"), without_genres: ANIMATION };
-  const decouvrir = async (criteres) =>
-    (await Promise.all(
-      GENRES[type].map(async (media_type) => {
-        const { results } = await tmdb(`discover/${media_type}`, { sort_by: "vote_count.desc", "vote_average.gte": 7.3, ...criteres });
-        return results.map((r) => ({ ...r, media_type }));
-      }),
-    )).flat();
-  const lesPlusForts = (carte, n) => [...carte].filter(([, poids]) => (poids.poids ?? poids) > 0).sort(([, x], [, y]) => (y.poids ?? y) - (x.poids ?? x)).slice(0, n);
-  const themesAimes = lesPlusForts(gouts.themes, 4).filter(([nom]) => gouts.numeros.get(nom)?.length);
-  const [populaires, ...pistes] = await Promise.all([
-    decouvrir(filtre),
-    ...themesAimes.map(async ([nom, poids]) => ({
-      poids: poids * 0.3, raison: `Thème que tu aimes : ${nom.toLowerCase()}`,
-      films: await decouvrir({ "vote_average.gte": 6.8, with_keywords: gouts.numeros.get(nom).join("|"), ...(type.includes("nimés") && filtre) }),
-    })),
-    ...lesPlusForts(gouts.personnes, 6).map(async ([, { id, nom, role, poids }]) => {
-      if (role === "studio") return { poids: poids * 0.3, raison: `Du studio ${nom}`, films: await decouvrir({ with_companies: id, "vote_average.gte": 6.8, ...(type.includes("nimés") && filtre) }) };
-      const { cast, crew } = await tmdb(`person/${id}/combined_credits`);
-      const films = role === "acteur" ? cast.filter((c) => (c.order ?? 9) < 5 || c.episode_count > 5) : crew.filter((c) => ["Director", "Creator"].includes(c.job));
-      return { poids: poids * 0.3, raison: `${role === "acteur" ? "Avec" : "De"} ${nom}`, films: films.sort((x, y) => y.vote_count - x.vote_count).slice(0, 20) };
+  const populaires = (await Promise.all(
+    GENRES[type].map(async (media_type) => {
+      const { results } = await tmdb(`discover/${media_type}`, { sort_by: "vote_count.desc", "vote_average.gte": 7.3, ...filtre });
+      return results.map((r) => ({ ...r, media_type }));
     }),
-  ]);
+  )).flat();
 
-  const choisis = noter(sources, populaires, (r) => !MEME_TYPE[type](r) || dejaVu(r), pistes).slice(0, 28);
+  const choisis = noter(sources, populaires, (r) => !MEME_TYPE[type](r) || dejaVu(r)).slice(0, 28);
   const fiches = await Promise.all(
     choisis.map(async (c) => {
       const f = await detailler(c.cle);
@@ -396,16 +251,16 @@ export async function conseiller(type, avis, sauf = []) {
       const { parts } = saga ? await tmdb(`collection/${saga.id}`) : { parts: [] };
       if (parts.some((p) => vus.has(`movie/${p.id}`))) return null; // sa saga est déjà dans la liste
       const communs = c.r.genre_ids.filter((g) => preferes.includes(g)).map((g) => noms.get(g));
-      const { personnes, themes, ...fiche } = decrire(f);
+      const { personnes, ...fiche } = decrire(f);
       return {
-        note: c.note * accord(f, gouts), tmdb: c.cle, saga: saga?.name ?? null, ...fiche,
-        raison: c.auteur.length ? `De ${c.auteur[0]}` : c.piste.length ? c.piste[0] : c.proche.length ? `Proche de : ${c.proche.slice(0, 2).join(", ")}` : communs.length ? `Dans tes genres préférés : ${communs.join(", ")}` : "Très bien noté par le public",
+        tmdb: c.cle, saga: saga?.name ?? null, ...fiche,
+        raison: c.auteur.length ? `De ${c.auteur[0]}` : c.proche.length ? `Proche de : ${c.proche.slice(0, 2).join(", ")}` : communs.length ? `Dans tes genres préférés : ${communs.join(", ")}` : "Très bien noté par le public",
         ...resumer([f["watch/providers"].results.FR]), logos: logosDe([f["watch/providers"].results.FR]),
       };
     }),
   );
   const sagas = new Set();
-  return fiches.filter(Boolean).sort((x, y) => y.note - x.note).filter((f) => !(f.saga && sagas.has(f.saga)) && sagas.add(f.saga)).slice(0, 16);
+  return fiches.filter(Boolean).filter((f) => !(f.saga && sagas.has(f.saga)) && sagas.add(f.saga)).slice(0, 16);
 }
 
 // --- Fonction Supabase ---
@@ -486,8 +341,8 @@ async function servirConseils(demande, type, sauf) {
   } catch {
     return repondre({ erreur: "Accès refusé" }, 401);
   }
-  const a = "oeuvres(titre,type,plateformes(genre,tmdb,themes:fiche->themes,longueur:fiche->longueur))&membre=eq." + encodeURIComponent(membre);
-  const lectures = await Promise.all([lireBase(demande, `avis?select=place,revoir,gouts,${a}`), lireBase(demande, `envies?select=${a}`)]);
+  const a = "oeuvres(titre,type,plateformes(genre,tmdb))&membre=eq." + encodeURIComponent(membre);
+  const lectures = await Promise.all([lireBase(demande, `avis?select=place,${a}`), lireBase(demande, `envies?select=${a}`)]);
   if (!lectures.every((l) => l.ok)) return repondre({ erreur: "Accès refusé" }, 401);
   try {
     return repondre(await conseiller(type, (await Promise.all(lectures.map((l) => l.json()))).flat(), sauf));
