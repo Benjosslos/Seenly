@@ -242,6 +242,18 @@ time b{display:block;font:400 2.3rem/1 var(--titre);color:var(--toile)}
 #bande button{display:block;margin:0 .8rem .8rem auto}
 
 /* Amis : chacun avec ses numéros 1, puis sa page */
+.salon{display:grid;gap:2.6rem}
+.fil{display:grid;gap:1.4rem;margin-bottom:1.2rem}
+.fil li{display:grid;grid-template-columns:3.1rem minmax(0,1fr);gap:.9rem;align-items:start}
+.fil .image{padding:0;background:none;min-height:0}
+.fil p{margin:0;line-height:1.35}
+.fil .lien{font-weight:700;text-decoration:none;text-align:left}
+.fil .lien:hover{text-decoration:underline}
+.fil small{display:block;margin-top:.2rem}
+.neuve small:first-of-type::before,#vues i{content:"";display:inline-block;width:.5rem;height:.5rem;border-radius:50%;background:var(--ampoule)}
+.neuve small:first-of-type::before{margin-right:.4rem}
+#vues button{position:relative}
+#vues i{position:absolute;top:.45rem;left:calc(50% + .75rem)}
 .membres{display:grid;gap:1.9rem}
 .membres button{width:100%;padding:0;background:none;text-align:left;line-height:1.2}
 .membres strong{display:block;font:400 2.3rem/1 var(--titre)}
@@ -387,7 +399,7 @@ html:has([data-ecran=decouvrir]){overscroll-behavior:none}
   :is([data-ecran=envies],[data-ecran=ensemble],[data-ecran=amis],[data-ecran=rechercher]) #volet{padding:0;max-width:76rem}
   .trouves{grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem 3rem}
   #volet form[role=search]{max-width:36rem}
-  .membres{grid-template-columns:repeat(2,minmax(0,1fr));gap:2.4rem 3rem}
+  .salon{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4rem;align-items:start}
   #trios{grid-template-columns:repeat(2,minmax(0,1fr));gap:2.4rem 3rem}
   .seances{grid-template-columns:repeat(auto-fill,minmax(13rem,1fr));gap:1.4rem 1rem}
   /* La toile passe derrière les cartes, lampes baissées. */

@@ -156,6 +156,11 @@ const ICONES = {
 };
 const icone = (nom) => el("span", { className: "icone", "aria-hidden": "true", innerHTML: `<svg viewBox="0 0 24 24">${ICONES[nom]}</svg>` });
 
+function poserVues() {
+  $("vues").replaceChildren(...Object.keys(VUES).map((v) =>
+    el("button", { "aria-current": v === ici.vue ? "page" : "false", onclick: () => aller({ vue: v }) }, icone(VUES[v]), v,
+      ...(v === AMIS && ici.vue !== AMIS && duNeuf() ? [el("i", { title: "Du nouveau chez tes amis" })] : []))));
+}
 function afficher() {
   if (extrait && !extrait.source.isConnected) arreterExtrait(); // l'image survolée vient d'être refaite
   const { vue, type, ecran, id } = ici;
@@ -164,8 +169,7 @@ function afficher() {
   document.body.dataset.ecran = ecran ?? VUES[vue];
   $("retour").hidden = !ecran;
   $("loupe").hidden = !!ecran;
-  $("vues").replaceChildren(...Object.keys(VUES).map((v) =>
-    el("button", { "aria-current": v === vue ? "page" : "false", onclick: () => aller({ vue: v }) }, icone(VUES[v]), v)));
+  poserVues();
   $("onglets").hidden = !!ecran || [A_VOIR, AMIS, ENSEMBLE].includes(vue);
   $("onglets").replaceChildren(...TYPES.map((t) =>
     el("button", { "aria-pressed": t === type, onclick: () => aller({ type: t }) }, t, ...(enAttente(t).length ? [el("i", { title: "Titres à placer" })] : []))));
@@ -1315,7 +1319,10 @@ async function chargerMembres() {
     console.error(e);
     membres ??= "Membres pas chargés. Vérifie ta connexion, puis rouvre cette page.";
   }
-  if (ici.ecran === AMI || (ici.vue === AMIS && !ici.ecran)) return chargerPremiers();
+  if (ici.ecran === AMI || (ici.vue === AMIS && !ici.ecran)) {
+    if (!ici.ecran) chargerNouvelles();
+    return chargerPremiers();
+  }
   if (ici.vue !== ENSEMBLE || ici.ecran) return;
   afficher();
   chercherTrios();
@@ -1468,7 +1475,71 @@ function vueAmis() {
   return [el("h2", {}, "Amis"),
     ...(typeof membres === "string" ? [el("p", {}, membres)] : !membres ? [el("p", {}, "Chargement…")]
       : !membres.length ? [el("p", {}, "Personne d'autre n'est encore inscrit. Envoie ton lien d'invitation à un ami.")]
-      : [el("ul", { className: "membres" }, ...membres.map(carte))])];
+      : [el("div", { className: "salon" }, vueNouvelles(), el("section", {}, el("h3", {}, "Leurs listes"), el("ul", { className: "membres" }, ...membres.map(carte))))])];
+}
+let nouvelles = null; // ce que les autres ont regardé, ajouté ou commenté, du plus récent au plus ancien ; `rate` : pas chargé
+let montrees = 6; // nouvelles affichées
+let repere = ""; // au-delà : pas encore lues en arrivant sur la page
+const FIL = () => `seenly-fil-${moi}`; // date de la dernière nouvelle lue sur cet appareil
+const lues = () => localStorage.getItem(FIL()) ?? "";
+const duNeuf = () => nouvelles?.[0]?.quand > lues();
+async function chargerNouvelles() {
+  const pour = moi;
+  const recents = (table, colonnes, date, n) => base.from(table).select(colonnes).neq("membre", moi).not(date, "is", null).order(date, { ascending: false }).limit(n).then(lire).then(completer);
+  try {
+    const [episodes, ajouts, donnes] = await Promise.all([
+      recents("episodes", "membre, oeuvre, saison, episode, vu_le", "vu_le", 300), recents("avis", "*", "ajoute_le", 60), recents("avis", "*", "donne_le", 60)]);
+    if (pour !== moi) return;
+    const groupes = new Map(); // une nouvelle par jour, membre et titre
+    const noter = (l, quand) => {
+      const cle = [new Date(quand).toLocaleDateString("sv"), l.membre, l.oeuvre].join();
+      if (!groupes.has(cle)) groupes.set(cle, { membre: l.membre, o: oeuvres.get(l.oeuvre), quand, episodes: [], avis: null, donne: false });
+      const g = groupes.get(cle);
+      if (quand > g.quand) g.quand = quand;
+      return g;
+    };
+    for (const e of episodes) noter(e, e.vu_le).episodes.push([e.saison, e.episode]);
+    for (const a of ajouts) noter(a, a.ajoute_le).avis = a;
+    for (const a of donnes) Object.assign(noter(a, a.donne_le), { avis: a, donne: true });
+    nouvelles = [...groupes.values()].sort((a, b) => b.quand.localeCompare(a.quand));
+  } catch (e) {
+    console.error(e);
+    if (pour !== moi) return;
+    nouvelles ??= Object.assign([], { rate: true });
+  }
+  if (ici.vue === AMIS && !ici.ecran) afficher();
+  else poserVues();
+}
+function ilYA(quand) {
+  const min = Math.floor((Date.now() - Date.parse(quand)) / 60000);
+  const jour = nomJour(new Date(quand).toLocaleDateString("sv"));
+  return jour !== "Aujourd'hui" ? jour : min < 2 ? "À l'instant" : min < 60 ? `Il y a ${min} min` : `Il y a ${Math.floor(min / 60)} h`;
+}
+function vueNouvelles() {
+  const partie = (...contenu) => el("section", {}, el("h3", {}, "Quoi de neuf ?"), ...contenu);
+  if (!nouvelles) return partie(el("p", {}, "Chargement…"));
+  if (nouvelles.rate) return partie(el("p", {}, "Nouvelles pas chargées. Vérifie ta connexion."), el("button", { onclick: chargerNouvelles }, "Réessayer"));
+  if (!nouvelles.length) return partie(el("p", {}, "Rien pour l'instant. Ce que tes amis regardent, ajoutent ou commentent s'affichera ici."));
+  if (duNeuf()) {
+    repere = lues();
+    localStorage.setItem(FIL(), nouvelles[0].quand);
+  }
+  return partie(el("ul", { className: "fil" }, ...nouvelles.slice(0, montrees).map(({ membre, o, quand, episodes, avis: a, donne }) => {
+    const ouvrirTitre = () => aller({ ecran: FICHE, id: o.id });
+    return el("li", { className: quand > repere ? "neuve" : "" },
+      el("button", { className: "image", tabIndex: -1, "aria-hidden": "true", onclick: ouvrirTitre }, vignette(o)),
+      el("div", {},
+        el("p", {}, el("button", { className: "lien", onclick: () => ouvrirAmi(membre) }, pseudoDe(membre)),
+          donne ? " a donné son avis sur " : episodes.length ? " a regardé " : " a ajouté ", el("button", { className: "lien", onclick: ouvrirTitre }, o.titre)),
+        el("small", {}, [ilYA(quand), episodes.length && resumerVus(episodes), a?.place && `N° ${a.place} de ses ${o.type.toLowerCase()}`].filter(Boolean).join(". ")),
+        ...(donne && a.note ? [el("blockquote", {}, a.note)] : donne && a.forts.length ? [el("small", {}, `Le plus plu : ${a.forts.join(", ").toLowerCase()}`)] : [])));
+  })),
+    ...(nouvelles.length > montrees ? [el("button", { onclick: () => {
+      const n = montrees;
+      montrees += 20;
+      afficher();
+      $("volet").querySelectorAll(".fil .lien")[2 * n]?.focus({ preventScroll: true });
+    } }, "Voir plus")] : []));
 }
 const nomAmi = () => (Array.isArray(membres) ? pseudoDe(ici.ami) : "");
 function projeterAmi() {
@@ -1516,6 +1587,15 @@ function avisAmi(siens) {
   }));
 }
 /** Par jour : épisodes cochés, regroupés par saison, et titres ajoutés (historique.sql). */
+const nomJour = (jour) => {
+  const il_y_a = Math.round((jourDe(dateDuJour()) - jourDe(jour)) / JOUR);
+  return il_y_a <= 0 ? "Aujourd'hui" : il_y_a === 1 ? "Hier" : jourDe(jour).toLocaleDateString("fr-FR", { day: "numeric", month: "long", ...(jour.slice(0, 4) !== dateDuJour().slice(0, 4) && { year: "numeric" }) });
+};
+const resumerVus = (liste) => {
+  if (new Set(liste.map(([x]) => x)).size > 1) return `${liste.length} épisodes`;
+  const [s] = liste[0], n = liste.map(([, x]) => x).sort((a, b) => a - b);
+  return n.length === 1 ? nomEpisode(liste[0]) : n.at(-1) - n[0] === n.length - 1 ? `Saison ${s}, épisodes ${n[0]} à ${n.at(-1)}` : `Saison ${s}, ${n.length} épisodes`;
+};
 function historiqueAmi(d) {
   const jours = new Map(); // jour → clé → { o, episodes, quand }
   const noter = (quand, cle, oeuvre, episode) => {
@@ -1528,14 +1608,6 @@ function historiqueAmi(d) {
   for (const e of d.episodes) noter(e.vu_le, `${e.oeuvre}/${e.saison}`, e.oeuvre, [e.saison, e.episode]);
   for (const a of d.avis) if (a.ajoute_le) noter(a.ajoute_le, `avis/${a.oeuvre}`, a.oeuvre);
   if (!jours.size) return el("p", {}, `Rien pour l'instant. Les épisodes que ${nomAmi()} coche s'afficheront ici, jour par jour.`);
-  const nomJour = (jour) => {
-    const il_y_a = Math.round((jourDe(dateDuJour()) - jourDe(jour)) / JOUR);
-    return il_y_a <= 0 ? "Aujourd'hui" : il_y_a === 1 ? "Hier" : jourDe(jour).toLocaleDateString("fr-FR", { day: "numeric", month: "long", ...(jour.slice(0, 4) !== dateDuJour().slice(0, 4) && { year: "numeric" }) });
-  };
-  const resumerVus = (liste) => {
-    const [s] = liste[0], n = liste.map(([, x]) => x).sort((a, b) => a - b);
-    return n.length === 1 ? nomEpisode(liste[0]) : n.at(-1) - n[0] === n.length - 1 ? `Saison ${s}, épisodes ${n[0]} à ${n.at(-1)}` : `Saison ${s}, ${n.length} épisodes`;
-  };
   return el("div", { className: "journal" }, ...[...jours].sort(([a], [b]) => b.localeCompare(a)).map(([jour, j]) => el("section", {}, el("h3", {}, nomJour(jour)),
     el("ul", {}, ...[...j.values()].sort((a, b) => b.quand.localeCompare(a.quand)).map(({ o, episodes }) => el("li", {}, vignette(o), titreSimple(o, episodes.length ? resumerVus(episodes) : "Ajouté à sa liste")))))));
 }
@@ -1864,6 +1936,7 @@ async function ouvrir() {
   $("toile").querySelector(".nette")?.animate([{ scale: 1.2 }, { scale: 1 }], { duration: calme.matches ? 0 : 2800, easing: "cubic-bezier(.2,.7,.2,1)" });
   await lever(1, "#appli h1", "#toile .legende > *, #onglets, #chercher, #attente, #vide, #classement .oeuvre:nth-child(-n+9), #vues button");
   chargerPlateformes();
+  chargerNouvelles();
   setTimeout(() => { // un lecteur prêt d'avance démarre plus vite, et avec le son
     const cle = [...avis.keys()].map((id) => fiche(id).bande).find(Boolean);
     if (moi && extraits.oui && cle && !$("toile").lecteur) preparerLecteur($("toile"), cle, false);
@@ -1902,6 +1975,7 @@ async function entrer(id) {
   amis = [];
   ecartees.clear();
   epuisees.clear();
+  nouvelles = null;
   derniere = affiche = null;
   bilan.replaceChildren();
   Object.assign(ici, { vue: CLASSEMENT, ecran: null, id: null });
@@ -1955,6 +2029,7 @@ if (base) {
     try {
       await charger();
       afficher();
+      chargerNouvelles();
     } catch (e) {
       console.error(e);
     }
