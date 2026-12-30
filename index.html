@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seenly</title>
+<meta name="description" content="Classe tes films, séries, animés et dessins animés, et vois ce que tes amis en ont pensé.">
+<meta name="theme-color" content="#8f1118">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone-192.png">
+<link rel="apple-touch-icon" href="icone-192.png">
+<style>
+:root{--salle:#1c0a0d;--pli:#5e0a10;--rouge:#c4171f;--ecran:#f3f6fa;--encre:#1d1b1a}
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:8vh 12vw;background:var(--salle);color:var(--encre);font:1.125rem/1.5 system-ui,sans-serif}
+/* Le rideau se resserre vers les bords : ses plis se tassent, comme un vrai. */
+.rideau{position:fixed;inset-block:0;width:50vw;background:repeating-linear-gradient(90deg,var(--pli) 0,var(--rouge) 4vw,var(--pli) 8vw);transform:scaleX(.16);animation:ouvrir 1.8s cubic-bezier(.7,0,.2,1)}
+.gauche{left:0;transform-origin:left}
+.droite{right:0;transform-origin:right}
+@keyframes ouvrir{from{transform:scaleX(1)}}
+main{width:min(100%,46rem);background:var(--ecran);padding:clamp(1.5rem,6vw,4rem);box-shadow:0 0 9rem rgb(243 246 250/.3)}
+h1{margin:0 0 .25em;font-size:clamp(3.5rem,17vw,9rem);line-height:1;font-weight:800;letter-spacing:-.055em;color:var(--rouge)}
+p{margin:0 0 1rem;max-width:34rem}
+.but{font-size:1.375rem;line-height:1.35;font-weight:600}
+h2{margin:2rem 0 .25rem;font-size:1.125rem}
+ul{margin:0;padding-left:1.2rem}
+@media (prefers-reduced-motion:reduce){.rideau{animation:none}}
+</style>
+</head>
+<body>
+<main>
+<h1>Seenly</h1>
+<p class="but">Classe tes films, séries, animés et dessins animés, et vois ce que tes amis en ont pensé.</p>
+<p>L'application est en construction. L'inscription se fera sur invitation.</p>
+<h2>L'ajouter à ton téléphone</h2>
+<ul>
+<li>Android : menu ⋮ de Chrome, puis « Ajouter à l'écran d'accueil ».</li>
+<li>iPhone : bouton Partager de Safari, puis « Sur l'écran d'accueil ».</li>
+</ul>
+</main>
+<div class="rideau gauche" aria-hidden="true"></div>
+<div class="rideau droite" aria-hidden="true"></div>
+</body>
+</html>
