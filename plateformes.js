@@ -127,7 +127,7 @@ export function noter(sources, populaires, refuser) {
   return [...candidats.values()].sort((x, y) => y.note - x.note);
 }
 
-/** Huit conseils au plus. `avis` : tous ceux du membre, avec leur œuvre et son numéro TMDB. */
+/** Huit conseils au plus. `avis` : tous ceux du membre, avec leur œuvre et son numéro TMDB. Sans place (programme, refus) : à ne plus proposer. */
 export async function conseiller(type, avis) {
   const cle = (a) => a.oeuvres.plateformes?.tmdb && `${a.oeuvres.plateformes.genre}/${a.oeuvres.plateformes.tmdb}`;
   const vus = new Set([...avis.map(cle), ...SUITES]);
@@ -253,10 +253,11 @@ async function servirConseils(demande, type) {
   } catch {
     return repondre({ erreur: "Accès refusé" }, 401);
   }
-  const lecture = await lireBase(demande, `avis?select=place,revoir,oeuvres(titre,type,plateformes(genre,tmdb))&membre=eq.${encodeURIComponent(membre)}`);
-  if (!lecture.ok) return repondre({ erreur: "Accès refusé" }, 401);
+  const a = "oeuvres(titre,type,plateformes(genre,tmdb))&membre=eq." + encodeURIComponent(membre);
+  const lectures = await Promise.all([lireBase(demande, `avis?select=place,revoir,${a}`), lireBase(demande, `envies?select=${a}`)]);
+  if (!lectures.every((l) => l.ok)) return repondre({ erreur: "Accès refusé" }, 401);
   try {
-    return repondre(await conseiller(type, await lecture.json()));
+    return repondre(await conseiller(type, (await Promise.all(lectures.map((l) => l.json()))).flat()));
   } catch (e) {
     console.error(e.message);
     return repondre({ erreur: "TMDB ne répond pas" }, 502);

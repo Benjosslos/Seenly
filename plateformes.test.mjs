@@ -70,7 +70,8 @@ test("conseils : réservés à un membre, lus à son nom, sans saga ni suite dé
       { place: 1, revoir: "Terminé, je le reverrais", oeuvres: { titre: "Alien (saga)", type: "Films", plateformes: { genre: "movie", tmdb: 1 } } },
       { place: 2, revoir: "Abandonné", oeuvres: { titre: "Raté", type: "Films", plateformes: { genre: "movie", tmdb: 7 } } },
     ],
-    "https://api.themoviedb.org/3/movie/1?": fiche("Alien", { credits: { crew: [] }, recommendations: { results: [r(1, "Alien"), r(2, "Alien 3"), r(3, "Prometheus"), r(4, "Blade Runner")] } }),
+    "https://base/rest/v1/envies": [{ oeuvres: { titre: "Refusé", type: "Films", plateformes: { genre: "movie", tmdb: 5 } } }],
+    "https://api.themoviedb.org/3/movie/1?": fiche("Alien", { credits: { crew: [] }, recommendations: { results: [r(1, "Alien"), r(2, "Alien 3"), r(3, "Prometheus"), r(4, "Blade Runner"), r(5, "Autre nom")] } }),
     "https://api.themoviedb.org/3/movie/3?": fiche("Prometheus", { belongs_to_collection: { id: 50, name: "Saga" } }),
     "https://api.themoviedb.org/3/collection/50": { parts: [{ id: 1 }, { id: 3 }] },
     "https://api.themoviedb.org/3/movie/4?": fiche("Blade Runner"),
@@ -80,7 +81,9 @@ test("conseils : réservés à un membre, lus à son nom, sans saga ni suite dé
   assert.equal(appels.length, 0);
   const conseils = await (await demanderConseils(session)).json();
   assert.deepEqual(conseils.map((c) => [c.titre, c.raison, c.streaming]), [["Blade Runner", "Proche de : Alien", ["Netflix"]]]);
-  assert.match(appels[0].url, /membre=eq\.moi/);
-  assert.equal(appels[0].headers.Authorization, session);
-  assert(!appels.some((a) => a.url.includes("movie/7")));
+  for (const lecture of appels.slice(0, 2)) {
+    assert.match(lecture.url, /membre=eq\.moi/);
+    assert.equal(lecture.headers.Authorization, session);
+  }
+  assert(!appels.some((a) => /movie\/[57]\?/.test(a.url)));
 });

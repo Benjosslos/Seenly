@@ -1,5 +1,5 @@
 -- Vérifie les droits avec deux faux membres, puis annule tout : rien ne reste dans la base.
--- À coller dans Supabase → SQL Editor. « Success » : tout va bien. Sinon, l'erreur dit ce qui cloche.
+-- À coller dans Supabase → SQL Editor, après base.sql et programme.sql. « Success » : tout va bien. Sinon, l'erreur dit ce qui cloche.
 begin;
 
 insert into auth.users (id, email) values
@@ -14,6 +14,7 @@ insert into public.membres (pseudo) values ('Test A');
 insert into public.oeuvres (type, titre) values ('Films', 'Titre de test A');
 insert into public.avis (oeuvre, note) select id, 'avis de A' from public.oeuvres where titre = 'Titre de test A';
 select public.classer(array(select id from public.oeuvres where titre = 'Titre de test A'));
+insert into public.envies (oeuvre, mois) select id, '2027-01-01' from public.oeuvres where titre = 'Titre de test A';
 
 -- Membre B : lit tout, mais ne touche à rien de A.
 set local request.jwt.claims = '{"sub":"00000000-0000-4000-8000-00000000000b","role":"authenticated"}';
@@ -39,6 +40,27 @@ begin
   get diagnostics n = row_count;
   assert n = 0, 'B a pu effacer un titre ajouté par A';
 
+  select count(*) into n from public.envies where membre = a;
+  assert n = 0, 'B voit le programme de A';
+
+  update public.envies set mois = null where membre = a;
+  get diagnostics n = row_count;
+  assert n = 0, 'B a pu modifier le programme de A';
+
+  delete from public.envies where membre = a;
+  get diagnostics n = row_count;
+  assert n = 0, 'B a pu effacer le programme de A';
+
+  begin
+    insert into public.envies (membre, oeuvre) select a, id from public.oeuvres where titre = 'Titre de test B';
+    assert false, 'B a pu écrire dans le programme de A';
+  exception when insufficient_privilege then null;
+  end;
+
+  insert into public.envies (oeuvre) select id from public.oeuvres where titre = 'Titre de test A';
+  select count(*) into n from public.envies;
+  assert n = 1, 'B devrait voir son programme, et seulement le sien';
+
   begin
     insert into public.avis (membre, oeuvre) select a, id from public.oeuvres where titre = 'Titre de test B';
     assert false, 'B a pu écrire un avis au nom de A';
@@ -59,7 +81,7 @@ set local role anon;
 do $$
 declare t text;
 begin
-  foreach t in array array['membres', 'oeuvres', 'avis'] loop
+  foreach t in array array['membres', 'oeuvres', 'avis', 'envies'] loop
     begin
       execute format('select 1 from public.%I limit 1', t);
       assert false, 'Un visiteur peut lire ' || t;
