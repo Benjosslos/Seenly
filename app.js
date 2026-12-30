@@ -122,9 +122,15 @@ function afficher() {
   afficherAvis();
   $("onglets").replaceChildren(
     ...TYPES.map((t) =>
-      el("button", { "aria-pressed": t === onglet, onclick: () => ((onglet = t), afficher()) }, t + (enAttente(t).length ? " •" : "")),
+      el("button", { "aria-pressed": t === onglet, onclick: () => montrer(t, decouvrir) }, t + (enAttente(t).length ? " •" : "")),
     ),
   );
+  $("vues").replaceChildren(
+    ...[false, true].map((v) => el("button", { "aria-pressed": v === decouvrir, onclick: () => montrer(onglet, v) }, v ? "À découvrir" : "Mon classement")),
+  );
+  $("liste").hidden = decouvrir;
+  $("decouvrir").hidden = !decouvrir;
+  if (decouvrir) afficherConseils();
   $("titre").placeholder = $("titre").ariaLabel = `Ajouter un titre (${onglet})`;
   $("connus").replaceChildren(...[...oeuvres.values()].filter((o) => o.type === onglet && !avis.has(o.id)).map((o) => el("option", { value: o.titre })));
   const liste = classes(onglet);
@@ -160,9 +166,8 @@ function poserPlateformes() {
   for (const li of document.querySelectorAll(".oeuvre")) li.querySelector(".ou").textContent = texteOu(+li.dataset.id);
   if (ouverte !== null) $("reponses")?.replaceWith(reponses(oeuvres.get(ouverte)));
 }
-function texteOu(id) {
-  const p = plateformes.get(id);
-  if (!p?.nom) return "";
+const texteOu = (id) => (plateformes.get(id)?.nom ? resumeOu(plateformes.get(id)) : "");
+function resumeOu(p) {
   const reste = p.streaming.length - 3;
   if (p.streaming.length) return "📺 " + p.streaming.slice(0, 3).join(", ") + (reste > 0 ? ` et ${reste} autre${reste > 1 ? "s" : ""}` : "");
   return p.achat.length ? "📺 Seulement en location ou achat" : "📺 Aucune plateforme en France";
@@ -220,10 +225,97 @@ function reponses(o) {
   };
   return el("section", { id: "reponses", "aria-label": `Réponses sur ${o.titre}` },
     ...detailOu(o),
-    carte(avis.get(o.id), "Toi"),
+    ...(avis.has(o.id) ? [carte(avis.get(o.id), "Toi")] : []),
     ...(typeof autres === "string" ? [el("p", {}, autres)]
       : autres.length ? autres.map((a) => carte(a, a.membres.pseudo))
       : [el("p", {}, "Personne d'autre n'a encore ce titre dans sa liste.")]),
+  );
+}
+
+// --- À découvrir : titres aimés par les amis, puis conseils de la fonction serveur ---
+
+const RECHERCHE = "Recherche de titres pour toi…";
+let decouvrir = false; // vue affichée : mon classement ou mes conseils
+let amis = []; // avis classés des autres membres
+const conseils = new Map(); // catégorie → conseils reçus, ou message
+function montrer(type, conseil) {
+  onglet = type;
+  decouvrir = conseil;
+  ouverte = null;
+  if (conseil) chargerConseils(type);
+  afficher();
+}
+async function chargerConseils(type) {
+  const deja = conseils.get(type);
+  if (deja === RECHERCHE || (Array.isArray(deja) && deja.length)) return;
+  conseils.set(type, RECHERCHE);
+  const pour = moi;
+  const [avisAmis, recus] = await Promise.allSettled([
+    charger().then(() => base.from("avis").select("*, membres(pseudo)").neq("membre", moi).not("place", "is", null)).then(lire),
+    base.functions.invoke("plateformes", { body: { conseils: type } }).then(lire),
+  ]);
+  if (pour !== moi) return; // déconnexion entre-temps
+  for (const r of [avisAmis, recus]) if (r.reason) console.error(r.reason);
+  if (avisAmis.value) amis = avisAmis.value;
+  conseils.set(type, recus.value ?? "Conseils pas chargés. Vérifie ta connexion, puis touche « À découvrir » pour réessayer.");
+  if (decouvrir) afficher();
+}
+/** Titres que je n'ai pas, dans la première moitié du classement d'un ami qui ne l'a pas abandonné : [numéro, avis des amis]. */
+function aimesParAmis(type) {
+  const siens = amis.filter((a) => oeuvres.get(a.oeuvre)?.type === type);
+  const total = {};
+  for (const a of siens) total[a.membre] = (total[a.membre] ?? 0) + 1;
+  const trouves = new Map();
+  for (const a of siens.sort(parPlace)) {
+    if (avis.has(a.oeuvre) || a.revoir === "Abandonné" || a.place > Math.ceil(total[a.membre] / 2)) continue;
+    trouves.set(a.oeuvre, [...(trouves.get(a.oeuvre) ?? []), a]);
+  }
+  return [...trouves].sort(([, x], [, y]) => y.length - x.length || x[0].place - y[0].place);
+}
+const boutonVu = (type, titre, apres) =>
+  el("button", {
+    "aria-label": `J'ai déjà vu ${titre}`,
+    onclick: () =>
+      tenter(async () => {
+        const message = await ajouterTitre(type, titre);
+        apres?.();
+        afficher();
+        return message ?? `« ${titre} » est dans ta file d'attente ✓`;
+      }),
+  }, "Déjà vu");
+function afficherConseils() {
+  const type = onglet;
+  const desAmis = aimesParAmis(type);
+  const listeAmis = desAmis.map(([id, leurs]) => {
+    const o = oeuvres.get(id);
+    const li = el("li", { className: "oeuvre" },
+      el("button", { className: "nom", "aria-expanded": id === ouverte, onclick: () => basculer(id) }, o.titre,
+        el("small", {}, "Aimé par " + leurs.map((a) => `${a.membres.pseudo} (n° ${a.place})`).join(", "))),
+      boutonVu(type, o.titre),
+      el("small", { className: "ou" }, texteOu(id)));
+    li.dataset.id = id;
+    if (id === ouverte) li.append(reponses(o));
+    return li;
+  });
+
+  const recus = conseils.get(type);
+  const pris = new Set([...avis.keys(), ...desAmis.map(([id]) => id)].map((id) => plateformes.get(id)).map((p) => p?.tmdb && `${p.genre}/${p.tmdb}`));
+  const cartes = !Array.isArray(recus) ? [] : recus.filter((c) => !pris.has(c.tmdb)).map((c) =>
+    el("li", { className: "conseil" },
+      c.affiche ? el("img", { alt: "", loading: "lazy", referrerPolicy: "no-referrer", src: `https://image.tmdb.org/t/p/w185${c.affiche}` }) : el("span"),
+      el("div", {},
+        el("h3", {}, c.titre, el("small", {}, ` ${c.annee}`)),
+        el("p", { className: "raison" }, c.raison),
+        el("p", {}, [c.genres.join(", "), c.saga].filter(Boolean).join(". ")),
+        el("p", {}, resumeOu(c)),
+        ...(c.resume ? [el("details", {}, el("summary", {}, "Synopsis"), el("p", {}, c.resume))] : []),
+        boutonVu(type, c.titre, () => conseils.set(type, recus.filter((x) => x !== c)))),
+    ));
+  const message = typeof recus === "string" ? recus : classes(type).length ? "Rien d'autre à te proposer pour l'instant." : "Classe au moins un titre de cette catégorie pour recevoir des conseils.";
+  $("decouvrir").replaceChildren(
+    ...(listeAmis.length ? [el("h2", {}, "Aimés par tes amis"), el("ul", {}, ...listeAmis)] : []),
+    el("h2", {}, "Selon tes goûts"),
+    cartes.length ? el("ul", {}, ...cartes) : el("p", {}, message),
   );
 }
 
@@ -244,17 +336,22 @@ $("ajout").onsubmit = (evenement) => {
   const titre = $("titre").value.trim();
   if (!titre) return;
   tenter(async () => {
-    await charger(); // un ami vient peut-être d'ajouter ce titre
-    const connu = [...oeuvres.values()].find((o) => o.type === type && o.titre.toLowerCase() === titre.toLowerCase());
-    if (connu && avis.has(connu.id)) return `« ${connu.titre} » est déjà dans ta liste.`;
-    const o = connu ?? lire(await base.from("oeuvres").insert({ type, titre, suite_etat: $("suite").value || null }).select().single());
-    oeuvres.set(o.id, o);
-    avis.set(o.id, lire(await base.from("avis").insert({ oeuvre: o.id }).select().single()));
-    $("ajout").reset();
-    afficher();
-    chargerPlateformes();
+    const message = await ajouterTitre(type, titre, $("suite").value || null);
+    if (!message) $("ajout").reset();
+    return message;
   });
 };
+/** Met un titre dans ma file d'attente. Renvoie un message s'il y est déjà. */
+async function ajouterTitre(type, titre, suite_etat = null) {
+  await charger(); // un ami vient peut-être d'ajouter ce titre
+  const connu = [...oeuvres.values()].find((o) => o.type === type && o.titre.toLowerCase() === titre.toLowerCase());
+  if (connu && avis.has(connu.id)) return `« ${connu.titre} » est déjà dans ta liste.`;
+  const o = connu ?? lire(await base.from("oeuvres").insert({ type, titre, suite_etat }).select().single());
+  oeuvres.set(o.id, o);
+  avis.set(o.id, lire(await base.from("avis").insert({ oeuvre: o.id }).select().single()));
+  afficher();
+  chargerPlateformes();
+}
 const retirer = (o) =>
   tenter(async () => {
     lire(await base.from("avis").delete().eq("membre", moi).eq("oeuvre", o.id));
@@ -410,6 +507,9 @@ async function entrer(id) {
   avis.clear();
   brouillons.clear();
   aRanger.clear();
+  conseils.clear();
+  amis = [];
+  decouvrir = false;
   edition = affiche = ouverte = null;
   $("appli").hidden = true;
   $("entree").hidden = false;

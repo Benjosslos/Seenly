@@ -1,7 +1,7 @@
 // Lancer : node --test
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { servir } from "./plateformes.js";
+import { noter, servir } from "./plateformes.js";
 
 Object.assign(process.env, { SUPABASE_URL: "https://base", SUPABASE_SECRET_KEYS: '{"default":"cle-secrete"}', TMDB_TOKEN: "jeton" });
 const demander = (corps) => servir(new Request("https://f", { method: "POST", headers: { apikey: "publique", Authorization: "Bearer membre" }, body: JSON.stringify(corps) }));
@@ -47,4 +47,40 @@ test("met à jour les titres périmés, garde le numéro connu, comprend « (198
   const ecriture = appels.at(-1);
   assert.equal(ecriture.headers.apikey, "cle-secrete");
   assert.equal(JSON.parse(ecriture.body).length, 2);
+});
+
+test("conseils : classe par goûts, qualité et réalisateur, sans ce qui est refusé", () => {
+  const film = (id, note, plus = {}) => ({ id, media_type: "movie", genre_ids: [18], vote_average: note, vote_count: 5000, title: `F${id}`, ...plus });
+  const sources = [
+    { titre: "Préféré", poids: 0.25, genres: [18], proches: [film(1, 6.6), film(2, 8.5), film(3, 8.5, { genre_ids: [99] }), film(9, 9)], auteur: "Nolan", deLui: [film(4, 8.5)] },
+    { titre: "Moins aimé", poids: 0.05, genres: [35], proches: [film(2, 8.5), film(5, 8.5)], auteur: undefined, deLui: [] },
+  ];
+  const liste = noter(sources, [film(6, 9, { vote_count: 50 })], (r) => r.id === 9);
+  assert.deepEqual(liste.map((c) => c.r.id), [2, 4, 3, 5, 1]);
+  assert.deepEqual([liste[0].proche, liste[1].auteur], [["Préféré", "Moins aimé"], ["Nolan, comme Préféré"]]);
+});
+
+test("conseils : réservés à un membre, lus à son nom, sans saga ni suite déjà vues", async (t) => {
+  const session = `Bearer x.${btoa('{"sub":"moi"}')}.y`;
+  const demanderConseils = (Authorization) => servir(new Request("https://f", { method: "POST", headers: { apikey: "publique", ...(Authorization && { Authorization }) }, body: '{"conseils":"Films"}' }));
+  const r = (id, title) => ({ id, title, media_type: "movie", genre_ids: [18], vote_average: 8, vote_count: 9000 });
+  const fiche = (title, plus) => ({ title, release_date: "2000-01-01", genres: [{ id: 18, name: "Drame" }], overview: "", poster_path: null, ...FR("Netflix"), ...plus });
+  const appels = reseau(t, {
+    "https://base/rest/v1/avis": [
+      { place: 1, revoir: "Terminé, je le reverrais", oeuvres: { titre: "Alien (saga)", type: "Films", plateformes: { genre: "movie", tmdb: 1 } } },
+      { place: 2, revoir: "Abandonné", oeuvres: { titre: "Raté", type: "Films", plateformes: { genre: "movie", tmdb: 7 } } },
+    ],
+    "https://api.themoviedb.org/3/movie/1?": fiche("Alien", { credits: { crew: [] }, recommendations: { results: [r(1, "Alien"), r(2, "Alien 3"), r(3, "Prometheus"), r(4, "Blade Runner")] } }),
+    "https://api.themoviedb.org/3/movie/3?": fiche("Prometheus", { belongs_to_collection: { id: 50, name: "Saga" } }),
+    "https://api.themoviedb.org/3/collection/50": { parts: [{ id: 1 }, { id: 3 }] },
+    "https://api.themoviedb.org/3/movie/4?": fiche("Blade Runner"),
+    "https://api.themoviedb.org/3/discover": { results: [] },
+  });
+  assert.equal((await demanderConseils()).status, 401);
+  assert.equal(appels.length, 0);
+  const conseils = await (await demanderConseils(session)).json();
+  assert.deepEqual(conseils.map((c) => [c.titre, c.raison, c.streaming]), [["Blade Runner", "Proche de : Alien", ["Netflix"]]]);
+  assert.match(appels[0].url, /membre=eq\.moi/);
+  assert.equal(appels[0].headers.Authorization, session);
+  assert(!appels.some((a) => a.url.includes("movie/7")));
 });
