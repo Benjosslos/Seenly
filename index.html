@@ -9,12 +9,17 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icone-192.png">
 <link rel="apple-touch-icon" href="icone-192.png">
+<link rel="preload" as="font" type="font/woff2" href="https://cdn.jsdelivr.net/npm/@fontsource/league-gothic@6.0.1/files/league-gothic-latin-400-normal.woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
+<script defer src="rideau.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js" integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.7/Sortable.min.js" integrity="sha384-DgmC6Xe2bSN2WjTDXzWYbUbxyhNP+NNkGDR/g78pCXV7E7rcVTGxVg0uIVCUUcBc" crossorigin="anonymous"></script>
 <script defer src="app.js"></script>
 </head>
 <body>
+
+<canvas id="rideau" class="ferme" aria-hidden="true"></canvas>
+<p id="enseigne" aria-hidden="true">Seenly</p>
 
 <div id="entree">
   <main class="ecran">
@@ -51,8 +56,6 @@
       </ul>
     </details>
   </main>
-  <div class="rideau gauche" aria-hidden="true"></div>
-  <div class="rideau droite" aria-hidden="true"></div>
 </div>
 
 <div id="appli" hidden>

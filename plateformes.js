@@ -171,37 +171,59 @@ function qualite(r) {
 }
 
 /**
- * Note et trie les candidats.
- * `sources`, une par titre aimé : { titre, poids, genres, proches, auteur, deLui }. `populaires` : bien notés dans les genres aimés.
+ * Note et trie les candidats, pour une ou plusieurs personnes.
+ * `sources`, une par titre aimé : { titre, poids: [un par personne], genres, proches, auteur, deLui }. `populaires` : bien notés dans les genres aimés.
  * `refuser(r)` : déjà vu, ou pas la bonne catégorie.
  */
 export function noter(sources, populaires, refuser) {
-  const gouts = new Map();
-  for (const s of sources) for (const g of s.genres) gouts.set(g, (gouts.get(g) ?? 0) + s.poids);
-  const max = Math.max(...gouts.values());
+  const gouts = sources[0].poids.map((_, k) => {
+    const g = new Map();
+    for (const s of sources) for (const x of s.genres) g.set(x, (g.get(x) ?? 0) + s.poids[k]);
+    return { poids: g, max: Math.max(...g.values()) };
+  });
+  const socle = gouts.length > 1 ? 0.05 : 0; // à plusieurs, un titre éloigné des préférés de l'un reste possible s'il est dans ses genres
   const candidats = new Map();
-  const ajouter = (r, note, sorte, raison) => {
+  const ajouter = (r, notes, sorte, raison, titre) => {
     if (refuser(r) || r.vote_count < 100) return;
     const cle = `${r.media_type}/${r.id}`;
-    const c = candidats.get(cle) ?? { cle, r, note: 0, auteur: [], proche: [] };
-    c.note += note;
+    const c = candidats.get(cle) ?? { cle, r, notes: gouts.map(() => socle), pour: [], auteur: [], proche: [] };
+    notes.forEach((n, k) => {
+      c.notes[k] += n;
+      if (n && titre) c.pour[k] ??= titre; // ce qui le rapproche des goûts de cette personne
+    });
     if (sorte) c[sorte].push(raison);
     candidats.set(cle, c);
   };
   for (const s of sources) {
-    s.proches.forEach((r, i) => ajouter(r, s.poids * (1 - i / 40), "proche", s.titre)); // du plus proche au moins proche
-    for (const r of s.deLui) ajouter(r, s.poids * 0.8, "auteur", `${s.auteur}, comme ${s.titre}`);
+    s.proches.forEach((r, i) => ajouter(r, s.poids.map((p) => p * (1 - i / 40)), "proche", s.titre, s.titre)); // du plus proche au moins proche
+    for (const r of s.deLui) ajouter(r, s.poids.map((p) => p * 0.8), "auteur", `${s.auteur}, comme ${s.titre}`, s.titre);
   }
-  for (const r of populaires) ajouter(r, 0.1);
+  for (const r of populaires) ajouter(r, gouts.map(() => (socle ? 0 : 0.1))); // à plusieurs, la popularité seule ne départage pas
   for (const c of candidats.values()) {
-    const genres = c.r.genre_ids.reduce((n, g) => n + (gouts.get(g) ?? 0) / max, 0) / (c.r.genre_ids.length || 1);
-    c.note *= (0.5 + genres) * qualite(c.r) ** 2;
+    const genres = ({ poids, max }) => c.r.genre_ids.reduce((n, g) => n + (poids.get(g) ?? 0) / max, 0) / (c.r.genre_ids.length || 1);
+    // Moyenne géométrique : un titre qui ne plaît qu'à une personne du groupe ne passe pas devant.
+    c.note = c.notes.reduce((n, x, k) => n * x * (0.5 + genres(gouts[k])), 1) ** (1 / gouts.length) * qualite(c.r) ** (socle ? 1 : 2); // les genres moins bien notés, comme l'horreur, gardent leur chance
   }
   return [...candidats.values()].sort((x, y) => y.note - x.note);
 }
 
+/** À plusieurs : chaque série de trois titres contient, si possible, un titre proche des préférés de chacun. */
+export function partager(liste, nombre) {
+  const reste = [...liste], choisis = [], servis = new Set();
+  while (choisis.length < nombre && reste.length) {
+    if (choisis.length % 3 === 0) servis.clear();
+    const valeur = (c) => c.note * (1 + c.pour.filter((titre, k) => titre && !servis.has(k)).length);
+    const c = reste.reduce((m, x) => (valeur(x) > valeur(m) ? x : m));
+    c.pour.forEach((titre, k) => titre && servis.add(k));
+    choisis.push(c);
+    reste.splice(reste.indexOf(c), 1);
+  }
+  return choisis;
+}
+
 /**
  * Seize conseils au plus. `avis` : tous ceux du membre, avec leur œuvre et son numéro TMDB. Sans place (envies, refus) : à ne plus proposer.
+ * À plusieurs, chaque avis porte son `membre` : neuf titres au plus, que personne n'a vus, et `pour` : membre → son titre préféré le plus proche.
  * `sauf` : numéros des cartes déjà passées, comme « movie/27205 ».
  */
 export async function conseiller(type, avis, sauf = []) {
@@ -212,28 +234,33 @@ export async function conseiller(type, avis, sauf = []) {
     const nom = mots(r.title ?? r.name);
     return vus.has(`${r.media_type}/${r.id}`) || titres.some((x) => nom === x || nom.startsWith(x + " ")); // « Titre 2 » après « Titre »
   };
-  const aimes = avis
-    .filter((a) => a.oeuvres.type === type && a.place && cle(a))
-    .sort((a, b) => a.place - b.place)
-    .slice(0, 10);
-  if (!aimes.length) return [];
+  const places = avis.filter((a) => a.oeuvres.type === type && a.place && cle(a)).sort((a, b) => a.place - b.place);
+  if (!places.length) return [];
+  const membres = [...new Set(places.map((a) => a.membre))];
+  const groupe = membres[0] !== undefined;
+  const aimes = new Map(); // préférés de chacun, une seule fois quand ils sont communs
+  membres.forEach((m, k) => places.filter((a) => a.membre === m).slice(0, Math.max(4, Math.ceil((groupe ? 14 : 10) / membres.length))).forEach((a, i) => {
+    const s = aimes.get(cle(a)) ?? { titre: nomSeul(a.oeuvres.titre), poids: membres.map(() => 0) };
+    s.poids[k] = 1 / (i + 4);
+    aimes.set(cle(a), s);
+  }));
 
   const noms = new Map();
   const sources = await Promise.all(
-    aimes.map(async (a, i) => {
-      const fiche = await tmdb(cle(a), { append_to_response: "recommendations,credits" });
+    [...aimes].map(async ([numero, aime]) => {
+      const fiche = await tmdb(numero, { append_to_response: "recommendations,credits" });
       for (const g of fiche.genres) noms.set(g.id, g.name);
       const auteur = auteurDe(fiche);
       const oeuvre = auteur ? await tmdb(`person/${auteur.id}/combined_credits`) : { crew: [] };
       return {
-        titre: nomSeul(a.oeuvres.titre), poids: 1 / (i + 4), genres: fiche.genres.map((g) => g.id),
+        ...aime, genres: fiche.genres.map((g) => g.id),
         proches: fiche.recommendations.results, auteur: auteur?.name, deLui: oeuvre.crew.filter((c) => ["Director", "Creator"].includes(c.job)),
       };
     }),
   );
 
   const compte = new Map();
-  for (const s of sources) for (const g of s.genres) if (g !== ANIMATION) compte.set(g, (compte.get(g) ?? 0) + s.poids);
+  for (const s of sources) for (const g of s.genres) if (g !== ANIMATION) compte.set(g, s.poids.reduce((n, p) => n + p, compte.get(g) ?? 0));
   const preferes = [...compte].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([g]) => g);
   const filtre = type.includes("nimés") ? { with_genres: ANIMATION, ...(type === "Animés" && { with_original_language: "ja" }) } : { with_genres: preferes.join("|"), without_genres: ANIMATION };
   const populaires = (await Promise.all(
@@ -243,7 +270,8 @@ export async function conseiller(type, avis, sauf = []) {
     }),
   )).flat();
 
-  const choisis = noter(sources, populaires, (r) => !MEME_TYPE[type](r) || dejaVu(r)).slice(0, 28);
+  const notes = noter(sources, populaires, (r) => !MEME_TYPE[type](r) || dejaVu(r));
+  const choisis = groupe ? partager(notes, 14) : notes.slice(0, 28);
   const fiches = await Promise.all(
     choisis.map(async (c) => {
       const f = await detailler(c.cle);
@@ -253,14 +281,14 @@ export async function conseiller(type, avis, sauf = []) {
       const communs = c.r.genre_ids.filter((g) => preferes.includes(g)).map((g) => noms.get(g));
       const { personnes, ...fiche } = decrire(f);
       return {
-        tmdb: c.cle, saga: saga?.name ?? null, ...fiche,
+        tmdb: c.cle, saga: saga?.name ?? null, ...fiche, ...(groupe && { pour: Object.fromEntries(membres.map((m, k) => [m, c.pour[k]])) }),
         raison: c.auteur.length ? `De ${c.auteur[0]}` : c.proche.length ? `Proche de : ${c.proche.slice(0, 2).join(", ")}` : communs.length ? `Dans tes genres préférés : ${communs.join(", ")}` : "Très bien noté par le public",
         ...resumer([f["watch/providers"].results.FR]), logos: logosDe([f["watch/providers"].results.FR]),
       };
     }),
   );
   const sagas = new Set();
-  return fiches.filter(Boolean).filter((f) => !(f.saga && sagas.has(f.saga)) && sagas.add(f.saga)).slice(0, 16);
+  return fiches.filter(Boolean).filter((f) => !(f.saga && sagas.has(f.saga)) && sagas.add(f.saga)).slice(0, groupe ? 9 : 16);
 }
 
 // --- Fonction Supabase ---
@@ -292,12 +320,14 @@ const lireBase = (demande, chemin) =>
  * { oeuvres: [numéros] } : met à jour les lignes périmées, et les renvoie.
  * { saisons: ["1396/2"] } : renvoie les épisodes de ces saisons, dans le même ordre ; null si l'une d'elles manque.
  * { conseils: "Films", sauf: ["movie/27205"] } : renvoie les conseils du membre dans cette catégorie.
+ * Avec en plus { avec: [membres] } : titres à regarder ensemble.
  */
 export async function servir(demande) {
   if (demande.method === "OPTIONS") return repondre({});
-  const { oeuvres, saisons, conseils, sauf = [] } = (await demande.json().catch(() => null)) ?? {};
+  const { oeuvres, saisons, conseils, sauf = [], avec = [] } = (await demande.json().catch(() => null)) ?? {};
   const saufValable = Array.isArray(sauf) && sauf.length <= 1000 && sauf.every((s) => /^(movie|tv)\/\d{1,9}$/.test(s));
-  if (Object.hasOwn(GENRES, conseils ?? "") && saufValable) return servirConseils(demande, conseils, sauf);
+  const avecValable = Array.isArray(avec) && avec.length <= 6 && avec.every((m) => /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/.test(m));
+  if (Object.hasOwn(GENRES, conseils ?? "") && saufValable && avecValable) return servirConseils(demande, conseils, sauf, avec);
   if (Array.isArray(saisons) && saisons.length && saisons.length <= 20 && saisons.every((s) => /^\d{1,9}\/\d{1,4}$/.test(s))) return servirSaisons(demande, saisons);
   if (!Array.isArray(oeuvres) || !oeuvres.length || oeuvres.length > 15 || !oeuvres.every(Number.isSafeInteger)) return repondre({ erreur: "Demande non valable" }, 400);
 
@@ -333,7 +363,7 @@ async function servirSaisons(demande, saisons) {
   return lues.some(Boolean) ? repondre(lues) : repondre({ erreur: "TMDB ne répond pas" }, 502);
 }
 
-async function servirConseils(demande, type, sauf) {
+async function servirConseils(demande, type, sauf, avec) {
   let membre;
   try {
     // Numéro du membre, lu dans sa session. Une session falsifiée est refusée juste après par la base.
@@ -341,8 +371,11 @@ async function servirConseils(demande, type, sauf) {
   } catch {
     return repondre({ erreur: "Accès refusé" }, 401);
   }
-  const a = "oeuvres(titre,type,plateformes(genre,tmdb))&membre=eq." + encodeURIComponent(membre);
-  const lectures = await Promise.all([lireBase(demande, `avis?select=place,${a}`), lireBase(demande, `envies?select=${a}`)]);
+  const moi = encodeURIComponent(membre), oeuvre = "oeuvres(titre,type,plateformes(genre,tmdb))";
+  const lectures = await Promise.all([
+    lireBase(demande, `avis?select=${avec.length ? "membre," : ""}place,${oeuvre}&membre=in.(${[moi, ...avec]})`),
+    lireBase(demande, `envies?select=${oeuvre}&membre=eq.${moi}${avec.length ? "&refus=is.true" : ""}`), // à plusieurs, mes « Pourquoi pas » sont bienvenus
+  ]);
   if (!lectures.every((l) => l.ok)) return repondre({ erreur: "Accès refusé" }, 401);
   try {
     return repondre(await conseiller(type, (await Promise.all(lectures.map((l) => l.json()))).flat(), sauf));

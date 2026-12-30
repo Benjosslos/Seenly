@@ -1,7 +1,7 @@
 // Lancer : node --test
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decrire, lireOffres, noter, servir } from "./plateformes.js";
+import { decrire, lireOffres, noter, partager, servir } from "./plateformes.js";
 
 Object.assign(process.env, { SUPABASE_URL: "https://base", SUPABASE_SECRET_KEYS: '{"default":"cle-secrete"}', TMDB_TOKEN: "jeton" });
 const demander = (corps) => servir(new Request("https://f", { method: "POST", headers: { apikey: "publique", Authorization: "Bearer membre" }, body: JSON.stringify(corps) }));
@@ -63,8 +63,8 @@ test("met à jour les titres périmés, garde le numéro connu, comprend « (198
 test("conseils : classe par goûts, qualité et réalisateur, sans ce qui est refusé", () => {
   const film = (id, note, plus = {}) => ({ id, media_type: "movie", genre_ids: [18], vote_average: note, vote_count: 5000, title: `F${id}`, ...plus });
   const sources = [
-    { titre: "Préféré", poids: 0.25, genres: [18], proches: [film(1, 6.6), film(2, 8.5), film(3, 8.5, { genre_ids: [99] }), film(9, 9)], auteur: "Nolan", deLui: [film(4, 8.5)] },
-    { titre: "Moins aimé", poids: 0.05, genres: [35], proches: [film(2, 8.5), film(5, 8.5)], auteur: undefined, deLui: [] },
+    { titre: "Préféré", poids: [0.25], genres: [18], proches: [film(1, 6.6), film(2, 8.5), film(3, 8.5, { genre_ids: [99] }), film(9, 9)], auteur: "Nolan", deLui: [film(4, 8.5)] },
+    { titre: "Moins aimé", poids: [0.05], genres: [35], proches: [film(2, 8.5), film(5, 8.5)], auteur: undefined, deLui: [] },
   ];
   const liste = noter(sources, [film(6, 9, { vote_count: 50 })], (r) => r.id === 9);
   assert.deepEqual(liste.map((c) => c.r.id), [2, 4, 3, 5, 1]);
@@ -96,7 +96,7 @@ test("conseils : réservés à un membre, lus à son nom, sans saga ni suite dé
   const conseils = await (await demanderConseils(session)).json();
   assert.deepEqual(conseils.map((c) => [c.titre, c.raison, c.streaming]), [["Blade Runner", "Proche de : Alien", ["Netflix"]], ["Dragon", "Proche de : Second", ["Netflix"]]]);
   for (const lecture of appels.slice(0, 2)) {
-    assert.match(lecture.url, /membre=eq\.moi/);
+    assert.match(lecture.url, /membre=(eq\.moi|in\.\(moi\))$/);
     assert.equal(lecture.headers.Authorization, session);
   }
   assert.match(appels[0].url, /avis\?select=place,oeuvres/); // le classement seul, sans les réponses au questionnaire
@@ -163,4 +163,41 @@ test("épisodes : refusés à un visiteur, sans appeler TMDB", async (t) => {
   const appels = reseau(t, { "https://base/rest/v1/membres": new Response("", { status: 401 }) });
   assert.equal((await demander({ saisons: ["5/2"] })).status, 401);
   assert.equal(appels.length, 1);
+});
+
+test("à plusieurs : un titre qui plaît à tous passe devant le favori d'un seul", () => {
+  const film = (id) => ({ id, media_type: "movie", genre_ids: [18], vote_average: 8, vote_count: 5000, title: `F${id}` });
+  const source = (titre, poids, proches) => ({ titre, poids, genres: [18], proches, deLui: [] });
+  const liste = noter([source("A", [0.25, 0], [film(1), film(2)]), source("A2", [0.2, 0], [film(1)]), source("B", [0, 0.25], [film(3), film(2)])], [], () => false);
+  assert.equal(liste[0].r.id, 2);
+  assert.deepEqual(liste[0].pour, ["A", "B"]);
+});
+
+test("à plusieurs : chacun a un titre pour lui dans les trois premiers", () => {
+  const c = (note, ...pour) => ({ note, pour });
+  assert.deepEqual(partager([c(10, "A"), c(9, "A"), c(8, "A"), c(5, undefined, "B")], 3).map((x) => x.note), [10, 5, 9]);
+  assert.equal(partager([c(1, "A")], 3).length, 1);
+});
+
+test("à plusieurs : classements réunis, rien de déjà vu par l'un ou l'autre", async (t) => {
+  const session = `Bearer x.${btoa('{"sub":"moi"}')}.y`, ami = "0a1b2c3d-0000-4000-8000-00000000000a";
+  const ensemble = (avec) => servir(new Request("https://f", { method: "POST", headers: { apikey: "publique", Authorization: session }, body: JSON.stringify({ conseils: "Films", avec }) }));
+  const r = (id, title) => ({ id, title, media_type: "movie", genre_ids: [18], vote_average: 8, vote_count: 9000 });
+  const fiche = (title, plus) => ({ title, release_date: "2000-01-01", genres: [{ id: 18, name: "Drame" }], overview: "", poster_path: null, ...FR("Netflix"), ...plus });
+  const vu = (membre, place, titre, tmdb) => ({ membre, place, oeuvres: { titre, type: "Films", plateformes: { genre: "movie", tmdb } } });
+  const appels = reseau(t, {
+    "https://base/rest/v1/avis": [vu("moi", 1, "Alien", 1), vu(ami, 1, "Seven", 2), vu(ami, 2, "Blade Runner", 4)],
+    "https://base/rest/v1/envies": [],
+    "https://api.themoviedb.org/3/movie/1?": fiche("Alien", { recommendations: { results: [r(4, "Blade Runner"), r(3, "Zodiac")] } }),
+    "https://api.themoviedb.org/3/movie/2?": fiche("Seven", { recommendations: { results: [r(1, "Alien"), r(3, "Zodiac")] } }),
+    "https://api.themoviedb.org/3/movie/4?": fiche("Blade Runner", { recommendations: { results: [] } }),
+    "https://api.themoviedb.org/3/movie/3?": fiche("Zodiac"),
+    "https://api.themoviedb.org/3/discover": { results: [] },
+  });
+  assert.equal((await ensemble(["moi),x"])).status, 400);
+  assert.equal(appels.length, 0);
+  const titres = await (await ensemble([ami])).json();
+  assert.deepEqual(titres.map((c) => [c.titre, c.pour]), [["Zodiac", { moi: "Alien", [ami]: "Seven" }]]);
+  assert.match(appels[0].url, new RegExp(`select=membre,place,.*&membre=in\\.\\(moi,${ami}\\)$`));
+  assert.match(appels[1].url, /membre=eq\.moi&refus=is\.true$/);
 });

@@ -84,6 +84,7 @@ async function envoyerOrdre() {
       lire(await base.rpc("classer", { p_oeuvres: classes(type).map((a) => a.oeuvre) }));
       conseils.delete(type); // ils dépendent du classement
       epuisees.delete(type);
+      trios.clear();
     }
     dire("Enregistré ✓");
     if (ici.vue === DECOUVRIR && !ici.ecran) chargerConseils(ici.type);
@@ -97,14 +98,15 @@ async function envoyerOrdre() {
 
 // --- Navigation : une vue, et parfois un écran ouvert par-dessus ---
 
-const [CLASSEMENT, DECOUVRIR] = ["Classement", "À découvrir"];
-const [FICHE, AVIS, ENVIES] = ["fiche", "avis", "envies"];
-const ici = { vue: CLASSEMENT, type: TYPES[0], ecran: null, id: null };
+const [CLASSEMENT, DECOUVRIR, ENSEMBLE] = ["Classement", "À découvrir", "Regarder avec"];
+const VUES = { [CLASSEMENT]: "classement", [DECOUVRIR]: "decouvrir", [ENSEMBLE]: "ensemble" }; // nom dans style.css et icône
+const [FICHE, AVIS, ENVIES, PROPOSEE] = ["fiche", "avis", "envies", "proposee"];
+const ici = { vue: CLASSEMENT, type: TYPES[0], ecran: null, id: null, proposee: null };
 const calme = matchMedia("(prefers-reduced-motion:reduce)");
 let hauteur = 0; // défilement de la liste, à retrouver en revenant d'une fiche
 function aller(vers) {
   if (!ici.ecran) hauteur = scrollY;
-  Object.assign(ici, { ecran: null, id: null }, vers);
+  Object.assign(ici, { ecran: null, id: null, proposee: null }, vers);
   history.pushState({ ...ici }, "");
   montrer(0);
 }
@@ -117,6 +119,7 @@ addEventListener("popstate", ({ state }) => {
 function montrer(y) {
   if (ici.ecran === FICHE) chargerReponses(ici.id);
   if (ici.vue === DECOUVRIR && !ici.ecran) chargerConseils(ici.type);
+  if (ici.vue === ENSEMBLE && !ici.ecran) chargerMembres();
   const peindre = () => {
     afficher();
     scrollTo(0, y);
@@ -128,6 +131,7 @@ function montrer(y) {
 
 const ICONES = {
   classement: '<path d="M4 20V11h5v9M9.5 20V4h5v16M15 20v-6h5v6"/>', decouvrir: '<rect x="8" y="3.5" width="11" height="15" rx="1.5"/><path d="M5 7.5v11A2 2 0 0 0 7 20.500h8"/>',
+  ensemble: '<path d="M5 13V7.500a2.500 2.500 0 0 1 5 0V13M14 13V7.500a2.500 2.500 0 0 1 5 0V13M3 11v7h18v-7M12 11v7M3 14.500h18"/>',
   poignee: '<path d="M5 9h14M5 15h14"/>', crayon: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
   droite: '<path d="M12 5v14M5 12h14"/>', gauche: '<path d="m6 6 12 12M18 6 6 18"/>', haut: '<path d="m5 12.500 4.500 4.500L19 7.500"/>', bas: '<path d="M9 9.200a3.200 3.200 0 1 1 4.700 2.800c-1.100.6-1.700 1.200-1.700 2.500M12 18.500v.1"/>',
 };
@@ -137,11 +141,11 @@ function afficher() {
   const { vue, type, ecran, id } = ici;
   const o = oeuvres.get(id);
   const enListe = !ecran && vue === CLASSEMENT;
-  document.body.dataset.ecran = ecran ?? (enListe ? "classement" : "decouvrir");
+  document.body.dataset.ecran = ecran ?? VUES[vue];
   $("retour").hidden = !ecran;
-  $("vues").replaceChildren(...[CLASSEMENT, DECOUVRIR].map((v) =>
-    el("button", { "aria-current": v === vue ? "page" : "false", onclick: () => aller({ vue: v }) }, icone(v === CLASSEMENT ? "classement" : "decouvrir"), v)));
-  $("onglets").hidden = !!ecran;
+  $("vues").replaceChildren(...Object.keys(VUES).map((v) =>
+    el("button", { "aria-current": v === vue ? "page" : "false", onclick: () => aller({ vue: v }) }, icone(VUES[v]), v)));
+  $("onglets").hidden = !!ecran || vue === ENSEMBLE;
   $("onglets").replaceChildren(...TYPES.map((t) =>
     el("button", { "aria-pressed": t === type, onclick: () => aller({ type: t }) }, t, ...(enAttente(t).length ? [el("i", { title: "Titres à placer" })] : []))));
   $("liste").hidden = !enListe;
@@ -150,9 +154,15 @@ function afficher() {
   else if (ecran === AVIS) afficherQuestions(o);
   else if (ecran === FICHE) $("volet").replaceChildren(...vueFiche(o));
   else if (ecran === ENVIES) $("volet").replaceChildren(...vueEnvies());
+  else if (ecran === PROPOSEE) $("volet").replaceChildren(...vueProposee(ici.proposee));
+  else if (vue === ENSEMBLE) {
+    $("volet").replaceChildren(...vueEnsemble());
+    poserTrios();
+  }
   else return afficherPaquet();
   affiche = ecran === AVIS ? affiche : null;
-  if (ecran === ENVIES) eclairer(null);
+  if (ecran === PROPOSEE) projeter(ici.proposee, el("h2", {}, ici.proposee.titre), el("p", {}, generique(ici.proposee)));
+  else if (ecran === ENVIES || document.body.dataset.ecran === VUES[ENSEMBLE]) eclairer(null);
   else projeterOeuvre(o ?? oeuvres.get(classes(type)[0]?.oeuvre));
 }
 function afficherListe() {
@@ -239,6 +249,7 @@ async function eclairer(affiche) {
   const c = affiche ? await couleur(affiche) : null;
   if (eclairage === affiche) c ? document.body.style.setProperty("--lum", c) : document.body.style.removeProperty("--lum");
 }
+let imagePrete; // l'image projetée est chargée
 /** Projette une image sur l'écran, en fondu, avec sa légende. */
 function projeter({ fond, affiche }, ...legende) {
   const toile = $("toile");
@@ -253,7 +264,7 @@ function projeter({ fond, affiche }, ...legende) {
       neuve.classList.add("nette");
       setTimeout(() => anciennes.forEach((x) => x.remove()), 700);
     };
-    chemin ? neuve.decode().then(montrerImage, montrerImage) : montrerImage();
+    imagePrete = chemin ? neuve.decode().then(montrerImage, montrerImage) : montrerImage();
   }
   toile.querySelector(".legende")?.remove();
   if (legende.length) toile.append(el("div", { className: "legende" }, ...legende));
@@ -724,6 +735,109 @@ function vueEnvies() {
   ];
 }
 
+// --- Regarder avec… : trois titres par catégorie, d'après les classements réunis des personnes présentes ---
+
+let membres = null; // les autres membres, ou message
+const invites = new Set(); // membres assis à côté de moi
+const trios = new Map(); // catégorie et invités → { liste, page, cherche, rate }
+const AVEC = () => `seenly-avec-${moi}`; // les derniers invités, retenus sur cet appareil
+const cleTrio = (type) => [type, ...[...invites].sort()].join();
+async function chargerMembres() {
+  const pour = moi;
+  try {
+    const recus = lire(await base.from("membres").select("id, pseudo").neq("id", moi).order("pseudo"));
+    if (pour !== moi) return;
+    if (!Array.isArray(membres)) for (const id of JSON.parse(localStorage.getItem(AVEC()) ?? "[]")) if (recus.some((m) => m.id === id)) invites.add(id);
+    membres = recus;
+  } catch (e) {
+    console.error(e);
+    membres ??= "Membres pas chargés. Vérifie ta connexion, puis rouvre cette page.";
+  }
+  if (ici.vue !== ENSEMBLE || ici.ecran) return;
+  afficher();
+  chercherTrios();
+}
+function inviter(id) {
+  invites.delete(id) || invites.add(id);
+  localStorage.setItem(AVEC(), JSON.stringify([...invites]));
+  clearTimeout(inviter.minuterie);
+  inviter.minuterie = setTimeout(chercherTrios, 700); // le temps d'en asseoir plusieurs
+  poserTrios();
+}
+const chercherTrios = () => invites.size && TYPES.forEach((type) => trios.has(cleTrio(type)) || chargerTrio(type));
+async function chargerTrio(type) {
+  const cle = cleTrio(type), pour = moi;
+  const trio = trios.get(cle) ?? { liste: [], page: 0 };
+  trios.set(cle, Object.assign(trio, { cherche: true, rate: false }));
+  poserTrios();
+  try {
+    const neufs = lire(await base.functions.invoke("plateformes", { body: { conseils: type, avec: [...invites], sauf: trio.liste.map((c) => c.tmdb) } }));
+    if (trio.liste.length) trio.page = neufs.length ? Math.ceil(trio.liste.length / 3) : 0; // plus rien de neuf : on repart du début
+    trio.liste.push(...neufs.map((c) => ({ ...c, type })));
+  } catch (e) {
+    console.error(e);
+    trio.rate = true;
+  }
+  trio.cherche = false;
+  trio.neuf = true;
+  if (pour === moi) poserTrios();
+}
+const pseudoDe = (id) => (id === moi ? "Toi" : membres.find((m) => m.id === id)?.pseudo ?? "");
+function vueEnsemble() {
+  const siege = (balise, nom, proprietes) => el(balise, { className: "siege", ...proprietes }, el("b", { "aria-hidden": "true" }, nom[0].toUpperCase()), nom);
+  const asseoir = (m) => siege("button", m.pseudo, { "aria-pressed": invites.has(m.id), onclick: (e) => { inviter(m.id); e.currentTarget.ariaPressed = invites.has(m.id); complet(); } });
+  const rangee = el("div", { className: "rangee", role: "group", "aria-label": "Qui regarde ?" }, siege("div", "Toi"), ...(Array.isArray(membres) ? membres.map(asseoir) : []));
+  const complet = () => rangee.querySelectorAll("button").forEach((b) => (b.disabled = invites.size >= 6 && b.ariaPressed === "false")); // limite de la fonction serveur
+  complet();
+  return [el("h2", {}, "Regarder avec…"), rangee, el("p", { id: "consigne", role: "status" }), el("div", { id: "trios" })];
+}
+// Sans refaire les sièges, pour ne pas couper leur mouvement.
+function poserTrios() {
+  if (!$("trios")) return;
+  const noms = [...invites].map(pseudoDe);
+  $("consigne").textContent = typeof membres === "string" ? membres : !membres ? "" : !membres.length ? "Personne d'autre n'est encore inscrit. Envoie ton lien d'invitation à un ami."
+    : !noms.length ? "Touche un siège pour y asseoir un ami. Je réunis vos classements et j'écarte ce que l'un de vous a déjà vu."
+    : `Pour toi${noms.length > 1 ? ", " + noms.slice(0, -1).join(", ") : ""} et ${noms.at(-1)}, d'après vos classements réunis. Aucun de vous n'a déjà vu ces titres. Les initiales indiquent de qui chacun est proche.`;
+  $("trios").replaceChildren(...(noms.length ? TYPES.map(vueTrio) : []));
+}
+function vueTrio(type) {
+  const trio = trios.get(cleTrio(type)) ?? { liste: [], page: 0, cherche: true };
+  const trois = trio.liste.slice(trio.page * 3, trio.page * 3 + 3);
+  const suite = () => {
+    if ((trio.page + 1) * 3 < trio.liste.length) {
+      trio.page++;
+      trio.neuf = true;
+      poserTrios();
+    } else chargerTrio(type);
+  };
+  const carte = (c) => el("li", {}, el("button", { onclick: () => aller({ ecran: PROPOSEE, proposee: c }) },
+    el("span", { className: "jaquette" }, photo(c.affiche, 342),
+      el("span", { className: "pour", "aria-hidden": "true" }, ...Object.keys(c.pour ?? {}).map((id) => el("i", { title: pseudoDe(id) }, pseudoDe(id).slice(0, 1).toUpperCase())))),
+    el("strong", {}, c.titre), el("small", {}, avis.has(oeuvreDe(c)?.id) ? "Dans ta liste" : resumeOu(c))));
+  const corps = trio.cherche ? [el("ul", { className: "trio cherche", "aria-busy": "true" }, ...[1, 2, 3].map(() => el("li", {}, photo())))]
+    : trio.rate ? [el("p", {}, "Titres pas chargés. "), el("button", { onclick: () => chargerTrio(type) }, "Réessayer")]
+    : trois.length ? [el("ul", { className: "trio" }, ...trois.map(carte))]
+    : [el("p", { className: "petit" }, "Aucun de vous n'a encore classé de titre ici.")];
+  if (trio.neuf && !calme.matches) corps[0].querySelectorAll("li").forEach((li, i) => li.animate([{ opacity: 0, translate: "0 1.6rem", scale: 0.94 }, { opacity: 1, translate: "0 0", scale: 1 }], { duration: 560, delay: TYPES.indexOf(type) * 70 + i * 70, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" }));
+  trio.neuf = false;
+  return el("section", {}, el("div", { className: "entete" }, el("h3", {}, type), ...(trois.length && !trio.cherche ? [el("button", { "aria-label": `3 autres ${type.toLowerCase()}`, onclick: suite }, "3 autres")] : [])), ...corps);
+}
+function vueProposee(c) {
+  const o = oeuvreDe(c);
+  const faire = (texte, fort, action, message) => el("button", { className: fort ? "fort" : "", onclick: () => tenter(async () => { await action(); afficher(); return message; }) }, texte);
+  const garde = envies.get(o?.id)?.refus === false;
+  return [
+    avis.has(o?.id) ? el("p", {}, "Ce titre est dans ta liste.") : el("div", { className: "actions" },
+      garde ? faire("Retirer de ma liste", true, () => oterEnvie(o), `« ${c.titre} » retiré.`) : faire("Pourquoi pas", true, () => envier(c.type, c.titre, false), "Ajouté à ta liste « Pourquoi pas » ✓"),
+      faire("Je l'ai vu", false, () => ajouterTitre(c.type, c.titre), "Ajouté dans « À placer » ✓")),
+    ...(c.resume ? [el("p", {}, c.resume)] : []),
+    ...(Object.keys(c.pour ?? {}).length ? [el("section", {}, el("h3", {}, "Proche de vos préférés"), el("dl", {}, ...Object.entries(c.pour).flatMap(([id, titre]) => [el("dt", {}, pseudoDe(id)), el("dd", {}, titre)])))] : []),
+    el("section", {}, el("h3", {}, "Où regarder"),
+      el("dl", {}, el("dt", {}, "En streaming"), el("dd", {}, c.streaming.join(", ") || "Aucune plateforme"), el("dt", {}, "Location, achat"), el("dd", {}, c.achat.join(", ") || "Aucune boutique")),
+      el("p", { className: "petit" }, "D'après JustWatch via TMDB.")),
+  ];
+}
+
 // --- Ajouter ou retirer un titre ---
 
 async function tenter(action) {
@@ -906,17 +1020,35 @@ async function ouvrir() {
   $("entree").hidden = true;
   $("appli").hidden = false;
   afficher();
+  await Promise.race([imagePrete, new Promise((r) => setTimeout(r, 1500))]); // ne pas ouvrir sur un écran noir
+  await rideau.pret();
+  $("toile").querySelector(".nette")?.animate([{ scale: 1.2 }, { scale: 1 }], { duration: calme.matches ? 0 : 2800, easing: "cubic-bezier(.2,.7,.2,1)" });
+  await lever(1, "#appli h1", "#toile .legende > *, #onglets, #ajout, #attente, #vide, #classement .oeuvre:nth-child(-n+9), #vues button");
   chargerPlateformes();
 }
+/** Ouvre le rideau, puis les éléments `suite` montent l'un après l'autre. */
+async function lever(cible, titre, suite, couleur = document.body.style.getPropertyValue("--lum")) {
+  await rideau.pret();
+  const fini = rideau.ouvrir(cible, document.querySelector(titre), couleur);
+  if (!calme.matches) [...document.querySelectorAll(suite)].filter((e) => e.checkVisibility()).forEach((e, i) =>
+    e.animate([{ opacity: 0, translate: "0 2rem" }, { opacity: 1, translate: "0 0" }], { duration: 800, delay: 560 + i * 45, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" }));
+  await fini;
+}
+const leverEntree = () => lever(0.86, "#entree h1", "#entree .ecran > :not(h1)", "rgb(246,241,234)");
 async function entrer(id) {
   if (id === moi) return;
   moi = id;
+  await rideau.fermer();
+  if (id !== moi) return;
   oeuvres.clear();
   avis.clear();
   envies.clear();
   brouillons.clear();
   aRanger.clear();
   conseils.clear();
+  trios.clear();
+  invites.clear();
+  membres = null;
   amis = [];
   ecartees.clear();
   epuisees.clear();
@@ -933,7 +1065,10 @@ async function entrer(id) {
   $("verification").hidden = !attendu;
   if (attendu) $("email").value = attendu;
   $("code").value = "";
-  if (id === null) return info(lienPerime ? "Ce lien a expiré ou a déjà servi. Demandes-en un nouveau." : INVITATION && !attendu ? "Bienvenue ! Tape ton adresse e-mail pour créer ton compte." : "");
+  if (id === null) {
+    info(lienPerime ? "Ce lien a expiré ou a déjà servi. Demandes-en un nouveau." : INVITATION && !attendu ? "Bienvenue ! Tape ton adresse e-mail pour créer ton compte." : "");
+    return leverEntree();
+  }
   try {
     info("Ouverture…");
     const membre = lire(await base.from("membres").select("pseudo").eq("id", id).maybeSingle());
@@ -948,6 +1083,7 @@ async function entrer(id) {
     console.error(e);
     info("Impossible de charger tes données. Vérifie ta connexion, puis recharge la page.");
   }
+  leverEntree();
 }
 
 if (base) {
@@ -974,4 +1110,7 @@ if (base) {
     }
   });
   addEventListener("online", envoyerOrdre);
-} else info("L'appli n'a pas pu se charger. Vérifie ta connexion, puis recharge la page.");
+} else {
+  info("L'appli n'a pas pu se charger. Vérifie ta connexion, puis recharge la page.");
+  leverEntree();
+}
