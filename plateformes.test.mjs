@@ -1,7 +1,7 @@
 // Lancer : node --test
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { accord, decrire, noter, relever, servir } from "./plateformes.js";
+import { accord, decrire, lireOffres, noter, relever, servir } from "./plateformes.js";
 
 Object.assign(process.env, { SUPABASE_URL: "https://base", SUPABASE_SECRET_KEYS: '{"default":"cle-secrete"}', TMDB_TOKEN: "jeton" });
 const demander = (corps) => servir(new Request("https://f", { method: "POST", headers: { apikey: "publique", Authorization: "Bearer membre" }, body: JSON.stringify(corps) }));
@@ -17,12 +17,13 @@ function reseau(t, reponses) {
   });
   return appels;
 }
-const VIDE = { genres: [], keywords: { keywords: [] }, credits: { cast: [], crew: [] } };
-const FR = (...noms) => ({ ...VIDE, "watch/providers": { results: { FR: { link: "https://l", flatrate: noms.map((provider_name) => ({ provider_name })) } } } });
+const VIDE = { genres: [], keywords: { keywords: [] }, credits: { cast: [], crew: [] }, videos: { results: [] } };
+const dans = (jours) => new Date(Date.now() + jours * 24 * 3600 * 1000).toISOString();
+const FR = (...noms) => ({ ...VIDE, "watch/providers": { results: { FR: { link: "https://l", flatrate: noms.map((provider_name) => ({ provider_name, logo_path: `/${provider_name.toLowerCase()}.jpg` })) } } } });
 
 test("refuse les demandes mal formées et les inconnus, sans appeler TMDB", async (t) => {
   const appels = reseau(t, { "https://base/rest/v1/oeuvres": new Response("", { status: 401 }) });
-  for (const corps of [{}, { oeuvres: [] }, { oeuvres: ["1)"] }, { oeuvres: Array(16).fill(1) }, { conseils: "Films", sauf: ["movie/1&x"] }]) assert.equal((await demander(corps)).status, 400);
+  for (const corps of [{}, { oeuvres: [] }, { oeuvres: ["1)"] }, { oeuvres: Array(16).fill(1) }, { conseils: "Films", sauf: ["movie/1&x"] }, { saisons: [] }, { saisons: ["1/2/../3"] }, { saisons: Array(21).fill("1/1") }]) assert.equal((await demander(corps)).status, 400);
   assert.equal(appels.length, 0);
   assert.equal((await demander({ oeuvres: [1] })).status, 401);
   assert.deepEqual(appels.map((a) => a.headers), [{ apikey: "publique", Authorization: "Bearer membre" }]);
@@ -32,25 +33,31 @@ test("met à jour les titres périmés, garde le numéro connu, comprend « (198
   t.mock.method(console, "error", () => {});
   const appels = reseau(t, {
     "https://base/rest/v1/oeuvres": [
-      { id: 1, type: "Films", titre: "Récent", plateformes: { genre: "movie", tmdb: 1, maj: new Date().toISOString(), vu: "1999" } },
+      { id: 1, type: "Films", titre: "Récent", plateformes: { genre: "movie", tmdb: 1, maj: new Date().toISOString(), v: 2 } },
+      { id: 6, type: "Séries", titre: "Épisode loin", plateformes: { genre: "tv", tmdb: 6, maj: dans(-2), v: 2, prochain: dans(30) } },
+      { id: 7, type: "Séries", titre: "Épisode demain", plateformes: { genre: "tv", tmdb: 77, maj: dans(-2), v: 2, prochain: dans(1) } },
+      { id: 8, type: "Films", titre: "Ancienne version", plateformes: { genre: "movie", tmdb: 88, maj: new Date().toISOString(), v: 1 } },
       { id: 2, type: "Films", titre: "Connu", plateformes: { genre: "movie", tmdb: 22, maj: "1970-01-01T00:00:00+00:00" } },
       { id: 3, type: "Films", titre: "Dune (1984)", plateformes: null },
       { id: 4, type: "Séries", titre: "En panne", plateformes: null },
-      { id: 5, type: "Films", titre: "Sans fiche", plateformes: { genre: "movie", tmdb: 55, maj: new Date().toISOString(), vu: null } },
+      { id: 5, type: "Films", titre: "Sans fiche", plateformes: { genre: "movie", tmdb: 55, maj: new Date().toISOString(), v: null } },
     ],
     "https://base/rest/v1/plateformes": {},
     "https://api.themoviedb.org/3/movie/22": { title: "Connu", release_date: "2001-01-01", ...FR("Netflix") },
     "https://api.themoviedb.org/3/movie/55": { title: "Sans fiche", release_date: "2002-01-01", poster_path: "/a.jpg", ...FR() },
+    "https://api.themoviedb.org/3/tv/77": { name: "Épisode demain", first_air_date: "2020-01-01", seasons: [], episode_run_time: [], status: "Returning Series", ...FR() },
+    "https://api.themoviedb.org/3/movie/88": { title: "Ancienne version", release_date: "2003-01-01", ...FR() },
     "https://api.themoviedb.org/3/search/movie": { results: [{ id: 33, title: "Dune", original_title: "Dune", genre_ids: [] }] },
     "https://api.themoviedb.org/3/movie/33": { title: "Dune", release_date: "1984-12-14", belongs_to_collection: { id: 9 }, ...FR() },
   });
-  const lignes = await (await demander({ oeuvres: [1, 2, 3, 4, 5] })).json();
-  assert.deepEqual(lignes.map((l) => [l.oeuvre, l.tmdb, l.nom, l.streaming]), [[2, 22, "Connu (2001)", ["Netflix"]], [3, 33, "Dune (1984)", []], [5, 55, "Sans fiche (2002)", []]]);
-  assert.equal(lignes[2].fiche.affiche, "/a.jpg");
+  const lignes = await (await demander({ oeuvres: [1, 2, 3, 4, 5, 6, 7, 8] })).json();
+  assert.deepEqual(lignes.map((l) => [l.oeuvre, l.tmdb, l.nom, l.streaming]), [[7, 77, "Épisode demain (2020)", []], [8, 88, "Ancienne version (2003)", []], [2, 22, "Connu (2001)", ["Netflix"]], [3, 33, "Dune (1984)", []], [5, 55, "Sans fiche (2002)", []]]);
+  assert.equal(lignes.at(-1).fiche.affiche, "/a.jpg");
+  assert.deepEqual(lignes[2].fiche.logos, { Netflix: "/netflix.jpg" });
   assert.match(appels.find((a) => a.url.includes("search/movie")).url, /query=Dune&primary_release_year=1984/);
   const ecriture = appels.at(-1);
   assert.equal(ecriture.headers.apikey, "cle-secrete");
-  assert.equal(JSON.parse(ecriture.body).length, 3);
+  assert.equal(JSON.parse(ecriture.body).length, 5);
 });
 
 test("conseils : classe par goûts, qualité et réalisateur, sans ce qui est refusé", () => {
@@ -112,10 +119,63 @@ test("goûts : « Encore » rapproche, « Assez » et « Trop long » éloignent
 });
 
 test("fiche : acteurs pour un film, studio pour un dessin animé, genres après les thèmes", () => {
-  const f = { title: "T", release_date: "2010-07-16", runtime: 148, poster_path: "/a", backdrop_path: "/f", overview: "", genres: [{ id: 28, name: "Action" }], production_companies: [{ id: 3, name: "Pixar" }],
+  const f = { ...VIDE, title: "T", release_date: "2010-07-16", runtime: 148, poster_path: "/a", backdrop_path: "/f", overview: "", genres: [{ id: 28, name: "Action" }], production_companies: [{ id: 3, name: "Pixar" }],
     keywords: { keywords: [{ id: 1, name: "heist" }, { id: 2, name: "bank robbery" }, { id: 9, name: "inconnu" }] }, credits: { cast: [{ id: 7, name: "Leo" }], crew: [{ id: 5, name: "Nolan", job: "Director" }] } };
   const film = decrire(f);
   assert.deepEqual([film.annee, film.duree, film.auteur, film.themes], ["2010", "2 h 28", "Nolan", [["Casse et arnaque", [1, 2]], ["Action", []]]]);
   assert.deepEqual(film.personnes.map((p) => [p.nom, p.role]), [["Nolan", "réalisation"], ["Leo", "acteur"]]);
   assert.deepEqual(decrire({ ...f, genres: [{ id: 16, name: "Animation" }] }).personnes.map((p) => p.role), ["réalisation", "studio"]);
+});
+
+test("séries : numéros qui repartent à 1 ou se suivent, prochain épisode", () => {
+  const e = (season_number, episode_number, air_date) => ({ season_number, episode_number, air_date, name: "Nom", runtime: 24 });
+  const serie = (plus) => decrire({ ...VIDE, name: "S", seasons: [[0, 9], [1, 61], [2, 16], [3, 0]].map(([season_number, episode_count]) => ({ season_number, episode_count })), episode_run_time: [], status: "Returning Series", ...plus });
+  const suivie = serie({ last_episode_to_air: e(2, 70, "2026-01-01"), next_episode_to_air: e(2, 71, "2026-01-08") });
+  assert.deepEqual(suivie.saisons, [[1, 1, 61], [2, 62, 16]]);
+  assert.deepEqual(suivie.prochain, { date: "2026-01-08", nom: "Nom", saison: 2, episode: 71 });
+  assert.deepEqual([suivie.minutes, suivie.finie], [24, false]);
+  const classique = serie({ last_episode_to_air: e(2, 16, "2026-01-01"), next_episode_to_air: null, status: "Ended" });
+  assert.deepEqual(classique.saisons, [[1, 1, 61], [2, 1, 16]]);
+  assert.deepEqual([classique.prochain, classique.finie], [null, true]);
+  assert.deepEqual(serie({ last_episode_to_air: null }).saisons, [[1, 1, 61], [2, 1, 16]]); // pas encore diffusée
+});
+
+test("films : date de sortie en France, bande-annonce française et officielle d'abord", () => {
+  const video = (key, type, iso_639_1, official, published_at, site = "YouTube") => ({ key, type, iso_639_1, official, published_at, site });
+  const film = decrire({
+    ...VIDE, title: "F", release_date: "2999-01-01",
+    release_dates: { results: [{ iso_3166_1: "US", release_dates: [{ type: 3, release_date: "2999-01-01T00:00:00.000Z" }] }, { iso_3166_1: "FR", release_dates: [{ type: 1, release_date: "2998-12-01T00:00:00.000Z" }, { type: 3, release_date: "2999-02-03T00:00:00.000Z" }] }] },
+    videos: { results: [video("anglaise", "Trailer", "en", true, "2020"), video("ailleurs", "Trailer", "fr", true, "2019", "Vimeo"), video("extrait", "Clip", "fr", true, "2019"), video("recente", "Trailer", "fr", true, "2022"), video("bonne", "Trailer", "fr", true, "2021")] },
+  });
+  assert.deepEqual([film.prochain, film.bande], [{ date: "2999-02-03", nom: "F" }, "bonne"]);
+  const sorti = decrire({ ...VIDE, title: "F", release_date: "2001-01-01" });
+  assert.deepEqual([sorti.prochain, sorti.bande], [null, null]);
+});
+
+test("saga : le film à venir est annoncé, une bande-annonce retirée de YouTube est passée", async (t) => {
+  reseau(t, {
+    "https://api.themoviedb.org/3/movie/1/watch": { results: {} },
+    "https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v=morte": new Response("", { status: 404 }),
+    "https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v=vive": {},
+    "https://api.themoviedb.org/3/movie/1": { title: "Un", release_date: "2001-01-01", belongs_to_collection: { id: 9 }, ...FR(), videos: { results: ["morte", "vive"].map((key, i) => ({ key, site: "YouTube", type: "Trailer", published_at: `202${i}` })) } },
+    "https://api.themoviedb.org/3/collection/9": { id: 9, name: "Saga", parts: [{ id: 3, title: "Sans date" }, { id: 2, title: "Deux", release_date: "2999-01-01" }, { id: 1, title: "Un", release_date: "2001-01-01" }] },
+  });
+  const { nom, fiche } = await lireOffres("movie", 1, true);
+  assert.deepEqual([nom, fiche.prochain, fiche.bande], ["Saga, 1 films", { date: "2999-01-01", nom: "Deux" }, "vive"]);
+});
+
+test("épisodes d'une saison : dans l'ordre demandé, membres seulement", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const episodes = [{ episode_number: 62, name: "Nom", air_date: "2001-03-21", runtime: 24, still_path: "/i.jpg", overview: "Texte", crew: [] }];
+  const appels = reseau(t, { "https://base/rest/v1/membres": [], "https://api.themoviedb.org/3/tv/5/season/2": { name: "Saison 2", episodes } });
+  const lues = await (await demander({ saisons: ["6/1", "5/2"] })).json();
+  assert.deepEqual(lues, [null, { nom: "Saison 2", episodes: [{ n: 62, nom: "Nom", date: "2001-03-21", minutes: 24, image: "/i.jpg", resume: "Texte" }] }]);
+  assert.equal(appels[0].headers.Authorization, "Bearer membre");
+  assert.equal((await demander({ saisons: ["6/1"] })).status, 502);
+});
+
+test("épisodes : refusés à un visiteur, sans appeler TMDB", async (t) => {
+  const appels = reseau(t, { "https://base/rest/v1/membres": new Response("", { status: 401 }) });
+  assert.equal((await demander({ saisons: ["5/2"] })).status, 401);
+  assert.equal(appels.length, 1);
 });

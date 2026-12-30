@@ -265,7 +265,9 @@ function projeterOeuvre(o) {
 // --- Où regarder : plateformes en France et fiches, remplies par la fonction serveur plateformes.js ---
 
 const plateformes = new Map(); // id de l'œuvre → ligne de la table plateformes
-const SEMAINE = 7 * 24 * 3600 * 1000;
+const JOUR = 24 * 3600 * 1000;
+const SEMAINE = 7 * JOUR;
+const VERSION = 2; // des fiches, la même que dans plateformes.js
 async function lirePlateformes() {
   try {
     for (const p of lire(await base.from("plateformes").select())) plateformes.set(p.oeuvre, p);
@@ -274,7 +276,10 @@ async function lirePlateformes() {
   }
 }
 async function chargerPlateformes() {
-  const perimee = (p) => !(Date.parse(p?.maj) > Date.now() - SEMAINE) || (p.tmdb && !p.fiche);
+  const perimee = (p) => {
+    const bientot = Date.parse(p?.fiche?.prochain?.date) < Date.now() + SEMAINE; // une sortie approche ou vient d'avoir lieu
+    return !(Date.parse(p?.maj) > Date.now() - (bientot ? JOUR : SEMAINE)) || (p.tmdb && p.fiche?.v !== VERSION);
+  };
   try {
     const aChercher = [...new Set([...avis.keys(), ...envies.keys()])].filter((id) => perimee(plateformes.get(id)));
     for (let i = 0; i < aChercher.length; i += 15) {

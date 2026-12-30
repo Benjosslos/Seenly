@@ -4,8 +4,11 @@
 
 const env = (nom) => (globalThis.Deno ? Deno.env.get(nom) : process.env[nom]);
 const GENRES = { Films: ["movie"], Séries: ["tv"], Animés: ["tv", "movie"], "Dessins animés": ["movie", "tv"] };
-const SEMAINE = 7 * 24 * 3600 * 1000;
+const JOUR = 24 * 3600 * 1000;
+const SEMAINE = 7 * JOUR;
+const VERSION = 2; // à augmenter quand decrire() change : les fiches déjà en base sont refaites. Même numéro dans app.js.
 const VARIANTE = / ((standard )?with ads|amazon channel|apple tv channel)$/i;
+const aujourdhui = () => new Date().toISOString().slice(0, 10);
 const nomCourt = (nom) => nom.trim().replace(/^(Animation|Anime) Digital Network/, "ADN").replace(/^Paramount Plus/, "Paramount+");
 // Films que TMDB ne range pas dans la saga : numéro de la saga → numéros des films.
 const HORS_SAGA = {
@@ -45,7 +48,9 @@ export async function chercher(genres, titre, { annee, animation } = {}) {
 
 // --- Fiche d'un titre : images, équipe, thèmes ---
 
-const DETAILS = "watch/providers,keywords,credits";
+/** Tout ce que decrire() lit, en une demande. `cle` : « movie/27205 » ou « tv/1396 ». */
+const detailler = (cle) =>
+  tmdb(cle, { append_to_response: "watch/providers,keywords,credits,videos" + (cle.startsWith("movie/") ? ",release_dates" : ""), include_video_language: "fr,en,null" });
 // Nom affiché dans le questionnaire → thèmes TMDB (en anglais) qu'il regroupe.
 const THEMES = {
   "Rêves et subconscient": ["dreams", "dream", "dream world", "subconscious", "nightmare"],
@@ -143,35 +148,69 @@ function themesDe(f) {
   for (const nom of nomsGenres(f)) if (!themes.has(nom)) themes.set(nom, []);
   return [...themes];
 }
-/** Ce que l'appli affiche d'un titre. `longueur` : minutes d'un film, saisons d'une série. */
+/** Bandes-annonces sur YouTube : en français d'abord, et les plus anciennes, qui n'en disent pas trop sur la suite d'une série. */
+function bandesDe(f) {
+  const rang = (v) => [v.type !== "Trailer", v.iso_639_1 !== "fr", !v.official].map(Number).join("") + v.published_at;
+  return f.videos.results.filter((v) => v.site === "YouTube" && ["Trailer", "Teaser"].includes(v.type)).sort((a, b) => rang(a).localeCompare(rang(b))).map((v) => v.key);
+}
+/** Première vidéo encore en ligne et lisible hors de YouTube, parmi trois. Si YouTube ne répond pas, on la garde. */
+async function premiereLisible(cles) {
+  for (const cle of cles.slice(0, 3)) {
+    const r = await fetch(`https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v=${cle}`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
+    if (![400, 401, 403, 404].includes(r?.status)) return cle;
+  }
+  return null;
+}
+/** Date de sortie en France, sinon la première dans le monde. Type 1 : simple avant-première. */
+function sortieDe(f) {
+  const enFrance = f.release_dates?.results.find((r) => r.iso_3166_1 === "FR")?.release_dates.filter((d) => d.type !== 1).map((d) => d.release_date.slice(0, 10)).sort()[0];
+  return enFrance ?? f.release_date;
+}
+/** Saisons et repères d'une série. `saisons` : [numéro, premier épisode, nombre d'épisodes], sans les épisodes spéciaux. */
+function suivreSerie(f) {
+  const reperer = (e) => e && { date: e.air_date, nom: e.name, saison: e.season_number, episode: e.episode_number };
+  const saisons = f.seasons.filter((s) => s.season_number && s.episode_count);
+  const repere = f.last_episode_to_air ?? f.next_episode_to_air;
+  // Certaines longues séries : les numéros se suivent d'une saison à l'autre au lieu de repartir à 1.
+  const continu = repere?.episode_number > (saisons.find((s) => s.season_number === repere?.season_number)?.episode_count ?? Infinity);
+  let avant = 0;
+  return {
+    saisons: saisons.map((s) => [s.season_number, continu ? (avant += s.episode_count) - s.episode_count + 1 : 1, s.episode_count]),
+    dernier: reperer(f.last_episode_to_air) ?? null, prochain: reperer(f.next_episode_to_air) ?? null,
+    minutes: f.episode_run_time[0] ?? f.last_episode_to_air?.runtime ?? null, finie: ["Ended", "Canceled"].includes(f.status),
+  };
+}
+/** Ce que l'appli affiche d'un titre. `longueur` : minutes d'un film, saisons d'une série. `prochain` : prochain épisode ou film à sortir. */
 export function decrire(f) {
   const anime = f.genres.some((g) => g.id === ANIMATION); // ses acteurs sont des doubleurs : proposer le studio à la place
   const auteur = auteurDe(f);
   const longueur = f.runtime || f.number_of_seasons || 0;
+  const sortie = sortieDe(f);
   return {
-    titre: f.title ?? f.name, annee: (f.release_date ?? f.first_air_date ?? "").slice(0, 4), affiche: f.poster_path, fond: f.backdrop_path, resume: f.overview,
+    v: VERSION, titre: f.title ?? f.name, annee: (f.release_date ?? f.first_air_date ?? "").slice(0, 4), affiche: f.poster_path, fond: f.backdrop_path, resume: f.overview,
     genres: nomsGenres(f).slice(0, 3), auteur: auteur?.name ?? "", longueur,
     duree: !longueur ? "" : f.runtime ? `${Math.floor(longueur / 60)} h ${String(longueur % 60).padStart(2, "0")}` : `${longueur} saison${longueur > 1 ? "s" : ""}`,
     personnes: [
       ...(auteur ? [{ id: auteur.id, nom: auteur.name, role: f.created_by?.length ? "création" : "réalisation" }] : []),
       ...(anime ? f.production_companies.slice(0, 2).map((c) => ({ id: c.id, nom: c.name, role: "studio" })) : f.credits.cast.slice(0, 5).map((c) => ({ id: c.id, nom: c.name, role: "acteur" }))),
     ],
-    themes: themesDe(f).slice(0, 8),
+    themes: themesDe(f).slice(0, 8), bande: bandesDe(f)[0] ?? null,
+    ...(f.seasons ? suivreSerie(f) : { prochain: sortie > aujourdhui() ? { date: sortie, nom: f.title } : null }),
   };
 }
 
 /** Offres France d'un film, d'une série, ou de chaque film sorti d'une saga. Offre undefined : rien de disponible. */
 export async function lireOffres(genre, id, saga) {
-  const recu = await tmdb(`${genre}/${id}`, { append_to_response: DETAILS });
-  const fiche = decrire(recu);
+  const recu = await detailler(`${genre}/${id}`);
+  const fiche = { ...decrire(recu), bande: await premiereLisible(bandesDe(recu)) };
   const seul = { nom: fiche.titre + (fiche.annee && ` (${fiche.annee})`), offres: [recu["watch/providers"].results.FR], fiche };
   if (!saga || !recu.belongs_to_collection) return seul;
 
   const collection = await tmdb(`collection/${recu.belongs_to_collection.id}`);
-  const aujourdhui = new Date().toISOString().slice(0, 10);
-  const sortis = collection.parts
-    .filter((p) => p.release_date && p.release_date <= aujourdhui)
-    .sort((a, b) => a.release_date.localeCompare(b.release_date));
+  const dates = collection.parts.filter((p) => p.release_date).sort((a, b) => a.release_date.localeCompare(b.release_date));
+  const sortis = dates.filter((p) => p.release_date <= aujourdhui());
+  const attendu = dates[sortis.length];
+  if (attendu) fiche.prochain = { date: attendu.release_date, nom: attendu.title };
   const ids = [...new Set([...sortis.map((p) => p.id), ...(HORS_SAGA[collection.id] ?? [])])];
   const offres = await Promise.all(ids.map(async (film) => (await tmdb(`movie/${film}/watch/providers`)).results.FR));
   return { nom: `${collection.name}, ${ids.length} films`, offres, fiche };
@@ -191,6 +230,17 @@ export function resumer(offres) {
     return [...total].sort((a, b) => b[1] - a[1]).map(([nom, n]) => (n === offres.length ? nom : `${nom} (${n}/${offres.length} films)`));
   };
   return { streaming: lister("flatrate", "free", "ads"), achat: lister("rent", "buy"), lien: offres.find((o) => o?.link)?.link ?? null };
+}
+
+/** Logo de chaque plateforme, au nom donné par resumer(). */
+const logosDe = (offres) =>
+  Object.fromEntries(offres.flatMap((o) => ["flatrate", "free", "ads", "rent", "buy"].flatMap((t) => o?.[t] ?? [])).map((p) => [nomCourt(p.provider_name), p.logo_path]));
+
+/** Épisodes d'une saison. `cle` : numéro TMDB de la série et de la saison, « 1396/2 ». */
+async function lireSaison(cle) {
+  const [serie, saison] = cle.split("/");
+  const { name, episodes } = await tmdb(`tv/${serie}/season/${saison}`);
+  return { nom: name, episodes: episodes.map((e) => ({ n: e.episode_number, nom: e.name, date: e.air_date, minutes: e.runtime, image: e.still_path, resume: e.overview })) };
 }
 
 // --- Conseils : titres proches des préférés, mêmes réalisateurs, genres aimés, bien notés par le public ---
@@ -341,7 +391,7 @@ export async function conseiller(type, avis, sauf = []) {
   const choisis = noter(sources, populaires, (r) => !MEME_TYPE[type](r) || dejaVu(r), pistes).slice(0, 28);
   const fiches = await Promise.all(
     choisis.map(async (c) => {
-      const f = await tmdb(c.cle, { append_to_response: DETAILS });
+      const f = await detailler(c.cle);
       const saga = f.belongs_to_collection;
       const { parts } = saga ? await tmdb(`collection/${saga.id}`) : { parts: [] };
       if (parts.some((p) => vus.has(`movie/${p.id}`))) return null; // sa saga est déjà dans la liste
@@ -350,7 +400,7 @@ export async function conseiller(type, avis, sauf = []) {
       return {
         note: c.note * accord(f, gouts), tmdb: c.cle, saga: saga?.name ?? null, ...fiche,
         raison: c.auteur.length ? `De ${c.auteur[0]}` : c.piste.length ? c.piste[0] : c.proche.length ? `Proche de : ${c.proche.slice(0, 2).join(", ")}` : communs.length ? `Dans tes genres préférés : ${communs.join(", ")}` : "Très bien noté par le public",
-        ...resumer([f["watch/providers"].results.FR]),
+        ...resumer([f["watch/providers"].results.FR]), logos: logosDe([f["watch/providers"].results.FR]),
       };
     }),
   );
@@ -367,7 +417,7 @@ export async function regarder({ id: oeuvre, type, titre, plateformes: connu }) 
   const maj = new Date().toISOString();
   if (!trouve) return { oeuvre, genre: null, tmdb: null, nom: "", streaming: [], achat: [], lien: null, fiche: null, maj };
   const { nom: nomTmdb, offres, fiche } = await lireOffres(trouve.genre, trouve.id, trouve.genre === "movie" && titre.includes("(") && !annee);
-  return { oeuvre, genre: trouve.genre, tmdb: trouve.id, nom: nomTmdb, ...resumer(offres), fiche, maj };
+  return { oeuvre, genre: trouve.genre, tmdb: trouve.id, nom: nomTmdb, ...resumer(offres), fiche: { ...fiche, logos: logosDe(offres) }, maj };
 }
 
 const CORS = {
@@ -384,20 +434,25 @@ const lireBase = (demande, chemin) =>
   });
 
 /**
- * { oeuvres: [numéros] } : met à jour les lignes de plus d'une semaine ou sans fiche, et les renvoie.
+ * { oeuvres: [numéros] } : met à jour les lignes périmées, et les renvoie.
+ * { saisons: ["1396/2"] } : renvoie les épisodes de ces saisons, dans le même ordre ; null si l'une d'elles manque.
  * { conseils: "Films", sauf: ["movie/27205"] } : renvoie les conseils du membre dans cette catégorie.
  */
 export async function servir(demande) {
   if (demande.method === "OPTIONS") return repondre({});
-  const { oeuvres, conseils, sauf = [] } = (await demande.json().catch(() => null)) ?? {};
+  const { oeuvres, saisons, conseils, sauf = [] } = (await demande.json().catch(() => null)) ?? {};
   const saufValable = Array.isArray(sauf) && sauf.length <= 1000 && sauf.every((s) => /^(movie|tv)\/\d{1,9}$/.test(s));
   if (Object.hasOwn(GENRES, conseils ?? "") && saufValable) return servirConseils(demande, conseils, sauf);
+  if (Array.isArray(saisons) && saisons.length && saisons.length <= 20 && saisons.every((s) => /^\d{1,9}\/\d{1,4}$/.test(s))) return servirSaisons(demande, saisons);
   if (!Array.isArray(oeuvres) || !oeuvres.length || oeuvres.length > 15 || !oeuvres.every(Number.isSafeInteger)) return repondre({ erreur: "Demande non valable" }, 400);
 
-  const lecture = await lireBase(demande, `oeuvres?select=id,type,titre,plateformes(genre,tmdb,maj,vu:fiche->>annee)&id=in.(${oeuvres})`);
+  const lecture = await lireBase(demande, `oeuvres?select=id,type,titre,plateformes(genre,tmdb,maj,v:fiche->v,prochain:fiche->prochain->>date)&id=in.(${oeuvres})`);
   if (!lecture.ok) return repondre({ erreur: "Accès refusé" }, 401);
 
-  const perimees = (await lecture.json()).filter((o) => !(Date.parse(o.plateformes?.maj) > Date.now() - SEMAINE) || (o.plateformes.tmdb && o.plateformes.vu === null));
+  const perimees = (await lecture.json()).filter(({ plateformes: p }) => {
+    const bientot = Date.parse(p?.prochain) < Date.now() + SEMAINE; // une sortie approche ou vient d'avoir lieu : relire chaque jour
+    return !(Date.parse(p?.maj) > Date.now() - (bientot ? JOUR : SEMAINE)) || (p.tmdb && p.v !== VERSION);
+  });
   const essais = await Promise.allSettled(perimees.map(regarder));
   const lignes = essais.filter((e) => e.status === "fulfilled").map((e) => e.value);
   const rates = essais.filter((e) => e.status === "rejected").map((e) => e.reason);
@@ -415,6 +470,12 @@ export async function servir(demande) {
     return repondre({ erreur: "Écriture refusée" }, 500);
   }
   return repondre(lignes);
+}
+
+async function servirSaisons(demande, saisons) {
+  if (!(await lireBase(demande, "membres?select=id&limit=1")).ok) return repondre({ erreur: "Accès refusé" }, 401);
+  const lues = await Promise.all(saisons.map((s) => lireSaison(s).catch((e) => console.error(e.message) ?? null)));
+  return lues.some(Boolean) ? repondre(lues) : repondre({ erreur: "TMDB ne répond pas" }, 502);
 }
 
 async function servirConseils(demande, type, sauf) {
