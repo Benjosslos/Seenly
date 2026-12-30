@@ -249,21 +249,43 @@ async function envoyerAvis(id, b, bouton) {
 
 // --- Connexion ---
 
+// Sur iPhone, le lien de l'e-mail ouvre Safari et non l'appli installée : le code, lui, marche partout.
+// L'adresse est gardée car l'appli peut se recharger pendant qu'on lit l'e-mail.
+const ATTENTE = "seenly-code-attendu";
 $("connexion").onsubmit = async (evenement) => {
   evenement.preventDefault();
   const bouton = evenement.submitter;
+  const email = $("email").value.trim();
   bouton.disabled = true;
   info("Envoi…");
   const { error } = await base.auth.signInWithOtp({
-    email: $("email").value.trim(),
+    email,
     options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname },
   });
   bouton.disabled = false;
   if (error) console.error(error);
-  if (!error) info("Lien envoyé. Ouvre l'e-mail sur cet appareil et clique dessus.");
-  else if (error.status === 429) info("Trop de demandes. Attends un peu avant de réessayer.");
+  if (!error) {
+    localStorage.setItem(ATTENTE, email);
+    $("verification").hidden = false;
+    $("code").value = "";
+    $("code").focus();
+    info("E-mail envoyé. Tape le code qu'il contient. Regarde aussi dans les spams.");
+  } else if (error.status === 429) info("Trop de demandes. Attends un peu avant de réessayer.");
   else if (["otp_disabled", "signup_disabled", "email_address_not_authorized"].includes(error.code)) info("Cette adresse n'est pas invitée.");
   else info("Envoi impossible. Vérifie ta connexion et réessaie.");
+};
+$("verification").onsubmit = async (evenement) => {
+  evenement.preventDefault();
+  const bouton = evenement.submitter;
+  bouton.disabled = true;
+  info("Vérification…");
+  const { error } = await base.auth.verifyOtp({ email: localStorage.getItem(ATTENTE), token: $("code").value.replace(/\D/g, ""), type: "email" });
+  bouton.disabled = false;
+  if (!error) return; // la suite se passe dans entrer()
+  console.error(error);
+  if (error.status === 429) info("Trop d'essais. Attends un peu avant de réessayer.");
+  else if (error.code === "otp_expired") info("Code faux ou expiré. Vérifie-le ou demandes-en un nouveau.");
+  else info("Vérification impossible. Vérifie ta connexion et réessaie.");
 };
 $("bienvenue").onsubmit = async (evenement) => {
   evenement.preventDefault();
@@ -296,7 +318,12 @@ async function entrer(id) {
   $("appli").hidden = true;
   $("entree").hidden = false;
   $("bienvenue").hidden = true;
+  if (id !== null) localStorage.removeItem(ATTENTE);
+  const attendu = localStorage.getItem(ATTENTE);
   $("connexion").hidden = id !== null;
+  $("verification").hidden = !attendu;
+  if (attendu) $("email").value = attendu;
+  $("code").value = "";
   if (id === null) return info(lienPerime ? "Ce lien a expiré ou a déjà servi. Demandes-en un nouveau." : "");
   try {
     info("Ouverture…");

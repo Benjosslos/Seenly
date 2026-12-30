@@ -24,7 +24,14 @@
       <label for="email">Ton adresse e-mail</label>
       <div class="ligne">
         <input id="email" type="email" autocomplete="email" required>
-        <button class="fort">Recevoir mon lien</button>
+        <button class="fort">Recevoir mon code</button>
+      </div>
+    </form>
+    <form id="verification" hidden>
+      <label for="code">Code reçu par e-mail</label>
+      <div class="ligne">
+        <input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="\s*(\d\s*){6,10}" title="Les chiffres du code reçu par e-mail" required>
+        <button class="fort">Me connecter</button>
       </div>
     </form>
     <form id="bienvenue" hidden>
