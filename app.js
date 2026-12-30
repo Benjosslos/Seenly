@@ -113,6 +113,7 @@ function ligne(a, i, ids) {
     place.onchange = () => ranger(o.type, ids.toSpliced(+place.value, 0, o.id));
     li.append(nom, place, el("button", { "aria-label": `Retirer ${o.titre}`, onclick: () => retirer(o) }, "Retirer"));
   }
+  li.append(el("small", { className: "ou" }, texteOu(o.id)));
   if (o.id === ouverte) li.append(reponses(o));
   return li;
 }
@@ -135,6 +136,51 @@ function afficher() {
   $("attente").hidden = !file.length;
   $("file").replaceChildren(...file.map((a, i) => ligne(a, i, ids)));
   $("classement").replaceChildren(...liste.map((a, i) => ligne(a, i, ids)));
+}
+
+// --- Où regarder : plateformes en France, remplies par la fonction serveur plateformes.js ---
+
+const plateformes = new Map(); // id de l'œuvre → ligne de la table plateformes
+const SEMAINE = 7 * 24 * 3600 * 1000;
+async function chargerPlateformes() {
+  try {
+    for (const p of lire(await base.from("plateformes").select())) plateformes.set(p.oeuvre, p);
+    poserPlateformes();
+    const aChercher = [...avis.keys()].filter((id) => !(Date.parse(plateformes.get(id)?.maj) > Date.now() - SEMAINE));
+    for (let i = 0; i < aChercher.length; i += 15) {
+      for (const p of lire(await base.functions.invoke("plateformes", { body: { oeuvres: aChercher.slice(i, i + 15) } }))) plateformes.set(p.oeuvre, p);
+      poserPlateformes();
+    }
+  } catch (e) {
+    console.error(e); // le classement marche sans elles
+  }
+}
+// Sans tout réafficher : un glisser ou une saisie peut être en cours.
+function poserPlateformes() {
+  for (const li of document.querySelectorAll(".oeuvre")) li.querySelector(".ou").textContent = texteOu(+li.dataset.id);
+  if (ouverte !== null) $("reponses")?.replaceWith(reponses(oeuvres.get(ouverte)));
+}
+function texteOu(id) {
+  const p = plateformes.get(id);
+  if (!p?.nom) return "";
+  const reste = p.streaming.length - 3;
+  if (p.streaming.length) return "📺 " + p.streaming.slice(0, 3).join(", ") + (reste > 0 ? ` et ${reste} autre${reste > 1 ? "s" : ""}` : "");
+  return p.achat.length ? "📺 Seulement en location ou achat" : "📺 Aucune plateforme en France";
+}
+function detailOu(o) {
+  const p = plateformes.get(o.id);
+  if (!p || (p.tmdb && !p.nom)) return []; // pas encore cherché
+  const titre = el("h3", {}, "Où regarder en France");
+  if (!p.tmdb) return [el("article", {}, titre, el("p", {}, "Titre introuvable. Vérifie son orthographe, ou retire-le et ajoute-le avec son année, par exemple « Dune (1984) »."))];
+  return [
+    el("article", {}, titre,
+      el("dl", {},
+        el("dt", {}, "En streaming"), el("dd", {}, p.streaming.join(", ") || "Aucune plateforme"),
+        el("dt", {}, "Location, achat"), el("dd", {}, p.achat.join(", ") || "Aucune boutique")),
+      el("p", {}, `Pour « ${p.nom} », le ${new Date(p.maj).toLocaleDateString("fr-FR")}, d'après JustWatch via TMDB. `,
+        ...(p.lien ? [el("a", { href: p.lien, target: "_blank", rel: "noopener" }, "Voir les offres")] : [])),
+    ),
+  ];
 }
 
 // --- Réponses de tous les membres sous un titre ---
@@ -173,6 +219,7 @@ function reponses(o) {
     );
   };
   return el("section", { id: "reponses", "aria-label": `Réponses sur ${o.titre}` },
+    ...detailOu(o),
     carte(avis.get(o.id), "Toi"),
     ...(typeof autres === "string" ? [el("p", {}, autres)]
       : autres.length ? autres.map((a) => carte(a, a.membres.pseudo))
@@ -205,6 +252,7 @@ $("ajout").onsubmit = (evenement) => {
     avis.set(o.id, lire(await base.from("avis").insert({ oeuvre: o.id }).select().single()));
     $("ajout").reset();
     afficher();
+    chargerPlateformes();
   });
 };
 const retirer = (o) =>
@@ -353,6 +401,7 @@ async function ouvrir() {
   $("entree").hidden = true;
   $("appli").hidden = false;
   afficher();
+  chargerPlateformes();
 }
 async function entrer(id) {
   if (id === moi) return;

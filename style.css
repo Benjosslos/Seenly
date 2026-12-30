@@ -34,7 +34,10 @@ details ul{margin:.5rem 0 0;padding-left:1.2rem}
 #appli header{display:flex;align-items:center;justify-content:space-between;padding:.6rem max(1rem,calc(50vw - 20rem));background:repeating-linear-gradient(90deg,var(--pli) 0,var(--rouge) 1.1rem,var(--pli) 2.2rem)}
 #appli h1{margin:0;font-size:1.9rem;line-height:1;font-weight:800;letter-spacing:-.05em;color:#fff}
 #sortir{background:var(--pli);border-color:transparent;color:#fff}
-#appli main{max-width:42rem;margin:0 auto;padding:1rem 1rem 5rem}
+#appli main,footer{max-width:42rem;margin:0 auto;padding:1rem}
+footer{padding-bottom:5rem;color:var(--doux);font-size:.875rem}
+footer img{height:.8rem}
+footer p{margin:.3rem 0 0}
 h2{margin:1.5rem 0 .5rem;font-size:1.15rem}
 #attente p,#vide,#aide{margin:0 0 .5rem;color:var(--doux)}
 nav{display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:1rem}
@@ -52,11 +55,16 @@ ol,#file{list-style:none;margin:0;padding:0}
 .nom small{display:block;color:var(--doux)}
 .oeuvre button{flex:none;min-width:2.4rem;min-height:2.4rem;padding:.2rem .5rem}
 .oeuvre select{flex:1 1 12rem;min-width:0}
+.ou{flex:1 1 100%;padding:0 .5rem .2rem;color:var(--doux)}
+.ou:empty{display:none}
+@media (min-width:40rem){#classement .ou{padding-left:4.9rem}}
 #reponses{flex:1 1 100%;min-width:0}
 #reponses article{border-top:1px solid var(--trait);padding:.7rem .5rem}
 #reponses h3{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 .8rem;margin:0 0 .3rem;font-size:1rem;overflow-wrap:anywhere}
 #reponses small{font-weight:400;color:var(--doux)}
 #reponses p{margin:0;color:var(--doux)}
+#reponses article>p{margin-top:.3rem;font-size:.875rem}
+#reponses a{color:var(--accent)}
 #reponses>p{border-top:1px solid var(--trait);padding:.7rem .5rem}
 dl{display:grid;grid-template-columns:7rem minmax(0,1fr);gap:.25rem .8rem;margin:0}
 dt{color:var(--doux)}
