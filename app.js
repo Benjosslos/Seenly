@@ -121,6 +121,7 @@ addEventListener("popstate", ({ state }) => {
   montrer(y);
 });
 function montrer(y, direct = false) {
+  arreterExtrait();
   if (ici.ecran === FICHE) {
     chargerReponses(ici.id);
     ouvrirSaison(ici.id, commence(ici.id) || !avis.has(ici.id) ? suivant(ici.id)?.[0] : null);
@@ -151,6 +152,7 @@ const ICONES = {
 const icone = (nom) => el("span", { className: "icone", "aria-hidden": "true", innerHTML: `<svg viewBox="0 0 24 24">${ICONES[nom]}</svg>` });
 
 function afficher() {
+  if (extrait && !extrait.source.isConnected) arreterExtrait(); // l'image survolée vient d'être refaite
   const { vue, type, ecran, id } = ici;
   const o = oeuvres.get(id);
   const enListe = !ecran && vue === CLASSEMENT;
@@ -208,7 +210,7 @@ function afficherListe() {
 function ligne(a, i, ids) {
   const o = oeuvres.get(a.oeuvre);
   const nom = el("button", { className: "nom", onclick: () => aller({ ecran: FICHE, id: o.id }) }, o.titre, el("small", {}, sousTitre(o)));
-  const li = el("li", { className: "oeuvre", onmouseenter: () => a.place !== null && large.matches && projeterOeuvre(o) },
+  const li = el("li", { className: "oeuvre", onmouseenter: () => a.place !== null && large.matches && survolerLigne(li, o) },
     ...(a.place === null ? [] : [el("b", {}, i + 1)]),
     vignette(o), nom,
     ...(a.place === null ? [choixPlace(o, ids), el("button", { "aria-label": `Retirer ${o.titre}`, onclick: () => retirer(o) }, "Retirer")] : []),
@@ -273,10 +275,12 @@ async function eclairer(affiche) {
 }
 let imagePrete; // l'image projetée est chargée
 /** Projette une image sur l'écran, en fondu, avec sa légende. */
-function projeter({ fond, affiche }, ...legende) {
+function projeter({ fond, affiche, bande }, ...legende) {
   const toile = $("toile");
   const chemin = fond ?? affiche ?? "";
+  toile.bande = bande; // à jouer si la souris reste sur l'image
   if (toile.dataset.image !== chemin) {
+    if (extrait?.cadre === toile) arreterExtrait();
     toile.dataset.image = chemin;
     const neuve = photo(chemin, large.matches ? 1280 : 780);
     const anciennes = [...toile.querySelectorAll(".projection")];
@@ -363,8 +367,12 @@ function presenter(f) {
   return [
     ...(f.genres?.length || f.resume ? [el("section", { className: "resume" }, ...(f.genres?.length ? [el("p", { className: "petit" }, f.genres.join(", "))] : []), ...(f.resume ? [el("p", {}, f.resume)] : []))] : []),
     ...(p?.date >= dateDuJour() ? [el("p", {}, `${p.saison ? nomEpisode([p.saison, p.episode]) : p.nom === f.titre ? "Sortie" : p.nom} : ${jourDe(p.date).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" })}`)] : []),
-    ...(f.bande ? [el("button", { className: "bande", onclick: () => projeterBande(f) }, photo(f.fond ?? f.affiche, 780), el("span", {}, icone("lecture"), "Bande-annonce"))] : []),
+    ...(f.bande ? [boutonBande(f)] : []),
   ];
+}
+function boutonBande(f) {
+  const image = el("span", { className: "image" }, photo(f.fond ?? f.affiche, 780));
+  return survolerImage(el("button", { className: "bande", onclick: () => projeterBande(f) }, image, el("span", {}, icone("lecture"), "Bande-annonce")), image, f.bande);
 }
 function vuePersonnes({ personnes = [] }) {
   if (!personnes.length) return [];
@@ -372,14 +380,109 @@ function vuePersonnes({ personnes = [] }) {
   return [el("section", {}, el("h3", {}, personnes.some((p) => p.role === "acteur") ? "Équipe et acteurs" : "Équipe"),
     el("ul", { className: "personnes", tabIndex: 0, "aria-label": "Équipe" }, ...personnes.map((p) => el("li", {}, p.photo ? photo(p.photo, 185) : el("span", { className: "sans-image", "aria-hidden": "true" }, p.nom[0]), el("strong", {}, p.nom), el("small", {}, role(p))))))];
 }
-/** La vidéo vient de YouTube, et seulement quand on la demande. */
+/** En entier et avec le son. */
 function projeterBande(f) {
+  arreterExtrait();
   $("bande").replaceChildren(
     el("button", { className: "fort", onclick: () => $("bande").close() }, "Fermer"),
     el("iframe", { title: `Bande-annonce, ${f.titre}`, allow: "autoplay; encrypted-media; fullscreen; picture-in-picture", allowFullscreen: true, referrerPolicy: "strict-origin-when-cross-origin", src: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(f.bande)}?autoplay=1&playsinline=1&rel=0&hl=fr` }));
   $("bande").showModal();
 }
 document.body.append(el("dialog", { id: "bande", "aria-label": "Bande-annonce", onclose: () => $("bande").replaceChildren(), onclick: (e) => e.target === e.currentTarget && e.target.close() }));
+
+// --- Extraits : la souris reste sur un titre, sa bande-annonce tourne quelques secondes, sans le son ---
+
+const souris = matchMedia("(hover:hover) and (pointer:fine)"); // pas au doigt : rien à survoler
+const YOUTUBE = "https://www.youtube-nocookie.com";
+const [ATTENTE_EXTRAIT, DUREE_EXTRAIT, DEBUT_EXTRAIT] = [900, 25000, 10]; // ms, ms, secondes sautées : les logos des studios
+let extrait = null; // { source : élément survolé, cadre : où joue la vidéo, minuteries, boite }
+function arreterExtrait() {
+  if (!extrait) return;
+  extrait.minuteries.forEach(clearTimeout);
+  extrait.boite?.remove();
+  extrait = null;
+  $("apercu").hidden = true;
+}
+/** `trouver` : renvoie la clé YouTube, tout de suite ou plus tard. `preparer` : appelé quand la souris est restée assez longtemps. */
+function attendreExtrait(source, cadre, trouver, preparer) {
+  if (!souris.matches || calme.matches || navigator.connection?.saveData) return;
+  arreterExtrait();
+  const e = (extrait = { source, cadre, minuteries: [] });
+  e.minuteries.push(setTimeout(async () => {
+    preparer?.();
+    const cle = await trouver();
+    if (cle && extrait === e) jouerExtrait(e, cle);
+  }, ATTENTE_EXTRAIT));
+}
+function jouerExtrait(e, cle) {
+  const video = el("iframe", { title: "Extrait", tabIndex: -1, allow: "autoplay; encrypted-media", referrerPolicy: "strict-origin-when-cross-origin",
+    src: `${YOUTUBE}/embed/${encodeURIComponent(cle)}?${new URLSearchParams({ autoplay: 1, mute: 1, controls: 0, start: DEBUT_EXTRAIT, playsinline: 1, rel: 0, disablekb: 1, fs: 0, iv_load_policy: 3, enablejsapi: 1, origin: location.origin })}` });
+  e.boite = el("div", { className: "extrait", inert: true, "aria-hidden": "true" }, video);
+  e.video = video;
+  e.cadre.append(e.boite);
+  // Le lecteur ne parle qu'à qui s'est présenté, et il n'écoute pas tout de suite.
+  const saluer = () => {
+    if (extrait !== e || e.repond) return;
+    video.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: 1, channel: "widget" }), YOUTUBE);
+    e.minuteries.push(setTimeout(saluer, 250));
+  };
+  video.onload = saluer;
+}
+/** L'image reste tant que la vidéo n'a pas vraiment démarré, et revient à la fin ou en cas d'erreur. */
+addEventListener("message", ({ origin, source, data }) => {
+  const e = extrait;
+  if (origin !== YOUTUBE || !e?.video || source !== e.video.contentWindow) return;
+  let m;
+  try { m = JSON.parse(data); } catch { return; }
+  e.repond = true;
+  const etat = m.event === "onStateChange" ? m.info : m.info?.playerState;
+  if (m.event === "onError" || etat === 0) finirExtrait(e);
+  else if (etat === 1 && !e.lance) {
+    e.lance = true;
+    e.minuteries.push(setTimeout(() => e.boite.classList.add("lance"), 500), setTimeout(finirExtrait, DUREE_EXTRAIT, e));
+  }
+});
+function finirExtrait(e) {
+  e.boite.classList.remove("lance");
+  e.minuteries.push(setTimeout(() => e.boite.remove(), 700));
+}
+/** Ligne du classement ou ticket : l'extrait passe sur la toile. Il continue si la souris va le regarder. */
+function survolerLigne(ligne, o) {
+  projeterOeuvre(o);
+  attendreExtrait(ligne, $("toile"), () => fiche(o.id).bande);
+  ligne.onmouseleave = () => extrait?.source === ligne && !extrait.video && arreterExtrait();
+}
+$("toile").onmouseenter = () => extrait?.cadre !== $("toile") && $("toile").bande && attendreExtrait($("toile"), $("toile"), () => $("toile").bande);
+$("toile").onmouseleave = () => extrait?.source === $("toile") && arreterExtrait();
+/** L'extrait joue dans l'image même. */
+function survolerImage(image, cadre, bande) {
+  image.addEventListener("mouseenter", () => bande && attendreExtrait(image, cadre, () => bande));
+  image.addEventListener("mouseleave", () => extrait?.source === image && arreterExtrait());
+  return image;
+}
+/** Petite affiche : une carte s'ouvre par-dessus, avec l'extrait. `trouver` : fiche du titre, tout de suite ou plus tard. */
+function survolerAffiche(affiche, titre, trouver) {
+  affiche.addEventListener("mouseenter", () => {
+    let f;
+    attendreExtrait(affiche, $("ecran-apercu"), async () => (f = await trouver())?.bande, async () => {
+      f = await trouver();
+      if (extrait?.source !== affiche || !f?.bande) return;
+      const place = affiche.getBoundingClientRect(), carte = $("apercu");
+      $("ecran-apercu").replaceChildren(photo(f.fond ?? f.affiche, 780), ...(extrait.boite ? [extrait.boite] : []));
+      $("titre-apercu").replaceChildren(el("strong", {}, titre), el("small", {}, generique(f)));
+      carte.hidden = false;
+      const garder = (x, taille, total) => Math.max(12, Math.min(x, total - taille - 12));
+      carte.style.left = `${garder(place.left + place.width / 2 - carte.offsetWidth / 2, carte.offsetWidth, innerWidth)}px`;
+      carte.style.top = `${garder(place.top + place.height / 2 - carte.offsetHeight / 2, carte.offsetHeight, innerHeight)}px`;
+      carte.animate([{ opacity: 0, scale: 0.8 }, { opacity: 1, scale: 1 }], { duration: 220, easing: "cubic-bezier(.2,.8,.2,1)" });
+    });
+  });
+  affiche.addEventListener("mouseleave", () => extrait?.source === affiche && arreterExtrait());
+  return affiche;
+}
+document.body.append(el("div", { id: "apercu", hidden: true, "aria-hidden": "true" }, el("div", { id: "ecran-apercu" }), el("p", { id: "titre-apercu" })));
+addEventListener("scroll", () => $("apercu").hidden || arreterExtrait(), { passive: true });
+document.addEventListener("visibilitychange", () => document.hidden && arreterExtrait());
 
 // --- Fiche d'un titre, avec les réponses de tous les membres ---
 
@@ -588,6 +691,7 @@ function creerCarte(c) {
   carte.dataset.cle = c.cle;
   carte.titre = c; // la carte garde son titre pour lancer()
   rendreGlissante(carte);
+  survolerImage(carte, carte.querySelector(".recto"), c.bande);
   return carte;
 }
 /** Montre où va la carte : tampon, lumière de la salle et carte suivante suivent `force`, de 0 à 1. */
@@ -603,6 +707,7 @@ function rendreGlissante(carte) {
   const seuil = () => Math.min(130, carte.offsetWidth * 0.32);
   carte.onpointerdown = (e) => {
     if (e.button || g) return;
+    arreterExtrait();
     carte.dataset.touchee = "oui"; // arrête la démonstration
     for (const a of carte.getAnimations()) a.cancel();
     const cadre = carte.getBoundingClientRect();
@@ -650,6 +755,7 @@ let travaux = Promise.resolve(); // enregistrements, un par un et dans l'ordre
 function lancer(sens) {
   const carte = pile.querySelector(".carte:not(.partie,.vide,[inert])");
   if (!carte) return;
+  arreterExtrait();
   const c = carte.titre;
   const depart = { translate: carte.style.translate || REPOS.translate, rotate: carte.style.rotate || REPOS.rotate, scale: 1, zIndex: 9 };
   const [x, y] = depart.translate.split(" ").map(parseFloat);
@@ -784,7 +890,7 @@ function vueEnvies() {
     ...(voulues.length ? [] : [el("p", {}, "Ta liste est vide. Dans « À découvrir », fais glisser une carte vers la droite pour la garder ici.")]),
     ...voulues.map(([type, liste]) => el("section", {}, el("h3", {}, type, el("small", {}, ` ${liste.length}`)),
       el("ul", { className: "seances" }, ...liste.map((o) => el("li", {},
-        el("button", { onclick: () => aller({ ecran: FICHE, id: o.id }) }, photo(fiche(o.id).fond ?? fiche(o.id).affiche, 300), el("strong", {}, o.titre), el("small", {}, sousTitre(o)))))))),
+        survolerAffiche(el("button", { onclick: () => aller({ ecran: FICHE, id: o.id }) }, photo(fiche(o.id).fond ?? fiche(o.id).affiche, 300), el("strong", {}, o.titre), el("small", {}, sousTitre(o))), o.titre, () => fiche(o.id))))))),
     ...(refus.length ? [el("details", {}, el("summary", {}, `Pas intéressé (${refus.length})`),
       el("ul", { className: "refus" }, ...refus.map((o) => el("li", {}, o.titre, el("button", { "aria-label": `Proposer à nouveau ${o.titre}`, onclick: () => reproposer(o) }, "Reproposer")))))] : []),
   ];
@@ -929,7 +1035,7 @@ function vueAVoir() {
       ...(perdues.length > 3 && !toutesPerdues ? [el("button", { onclick: () => { toutesPerdues = true; afficher(); } }, `Voir les ${perdues.length} séries`)] : []))] : []),
     ...(sorties.length ? [partie("Sorties à venir", el("ol", { className: "programme" }, ...sorties.map(sortie)))] : []),
     ...(nouvelles.length ? [partie("À commencer", el("ul", { className: "seances" }, ...nouvelles.map((o) => el("li", {},
-      el("button", { onclick: () => aller({ ecran: FICHE, id: o.id }) }, photo(fiche(o.id).fond ?? fiche(o.id).affiche, 300), el("strong", {}, o.titre), el("small", {}, [fiche(o.id).duree, texteOu(o.id)].filter(Boolean).join(". ")))))))] : []),
+      survolerAffiche(el("button", { onclick: () => aller({ ecran: FICHE, id: o.id }) }, photo(fiche(o.id).fond ?? fiche(o.id).affiche, 300), el("strong", {}, o.titre), el("small", {}, [fiche(o.id).duree, texteOu(o.id)].filter(Boolean).join(". "))), o.titre, () => fiche(o.id))))))] : []),
   ];
 }
 const titreSimple = (o, ...texte) => el("button", { className: "nom", onclick: () => aller({ ecran: FICHE, id: o.id }) }, el("strong", {}, o.titre), el("small", {}, ...texte));
@@ -939,7 +1045,7 @@ function ticket(o) {
   talon.dataset.coche = `ticket-${o.id}`;
   const nom = el("span", { className: "titre-episode" }, detailEpisode(o.id, e)?.nom ?? "");
   nom.dataset.noms = [o.id, ...e].join("/");
-  return el("li", { className: "ticket", onmouseenter: () => large.matches && projeterOeuvre(o) },
+  return el("li", { className: "ticket", onmouseenter: (e) => large.matches && survolerLigne(e.currentTarget, o) },
     el("button", { className: "billet", onclick: () => aller({ ecran: FICHE, id: o.id }) }, vignette(o),
       el("span", {}, el("strong", {}, o.titre), el("span", {}, nomEpisode(e)), nom,
         el("small", {}, [reste ? `Encore ${reste} après` : "Le dernier sorti", plateformes.get(o.id)?.streaming[0]].filter(Boolean).join(", ")))),
@@ -1107,10 +1213,10 @@ function vueTrio(type) {
       poserTrios();
     } else chargerTrio(type);
   };
-  const carte = (c) => el("li", {}, el("button", { onclick: () => aller({ ecran: PROPOSEE, proposee: c }) },
+  const carte = (c) => el("li", {}, survolerAffiche(el("button", { onclick: () => aller({ ecran: PROPOSEE, proposee: c }) },
     el("span", { className: "jaquette" }, photo(c.affiche, 342),
       el("span", { className: "pour", "aria-hidden": "true" }, ...Object.keys(c.pour ?? {}).map((id) => el("i", { title: pseudoDe(id) }, pseudoDe(id).slice(0, 1).toUpperCase())))),
-    el("strong", {}, c.titre), el("small", {}, avis.has(oeuvreDe(c)?.id) ? "Dans ta liste" : resumeOu(c))));
+    el("strong", {}, c.titre), el("small", {}, avis.has(oeuvreDe(c)?.id) ? "Dans ta liste" : resumeOu(c))), c.titre, () => c));
   const corps = trio.cherche ? [el("ul", { className: "trio cherche", "aria-busy": "true" }, ...[1, 2, 3].map(() => el("li", {}, photo())))]
     : trio.rate ? [el("p", {}, "Titres pas chargés. "), el("button", { onclick: () => chargerTrio(type) }, "Réessayer")]
     : trois.length ? [el("ul", { className: "trio" }, ...trois.map(carte))]
@@ -1197,7 +1303,7 @@ function vueAmis() {
     return el("li", {}, el("button", { onclick: () => ouvrirAmi(m.id) },
       el("strong", {}, m.pseudo),
       el("small", {}, siens.length ? "Ses numéros 1" : premiers ? "Aucun titre classé pour l'instant" : ""),
-      el("span", { className: "numeros" }, ...siens.map((o) => el("span", {}, photo(fiche(o.id).affiche, 185), el("small", {}, o.titre))))));
+      el("span", { className: "numeros" }, ...siens.map((o) => survolerAffiche(el("span", {}, photo(fiche(o.id).affiche, 185), el("small", {}, o.titre)), o.titre, () => fiche(o.id))))));
   };
   return [el("h2", {}, "Amis"),
     ...(typeof membres === "string" ? [el("p", {}, membres)] : !membres ? [el("p", {}, "Chargement…")]
@@ -1327,8 +1433,8 @@ function vueTrouve(c) {
   const o = oeuvreDe(c), mien = avis.get(o?.id);
   const ouvrir = () => aller(o ? { ecran: FICHE, id: o.id } : { ecran: PROPOSEE, proposee: c });
   const etat = mien?.place ? `N° ${mien.place} dans ton classement` : mien ? "Dans ta liste, à placer" : envies.get(o?.id)?.refus === false ? "Dans tes « Pourquoi pas »" : "";
-  return el("li", {}, el("button", { className: "trouve", onclick: ouvrir }, photo(c.affiche, 185),
-    el("span", {}, el("strong", {}, c.titre), el("span", {}, [{ Films: "Film", Séries: "Série", Animés: "Animé", "Dessins animés": "Dessin animé" }[c.type], c.annee].filter(Boolean).join(", ")), ...(etat ? [el("small", {}, etat)] : []))),
+  return el("li", {}, survolerAffiche(el("button", { className: "trouve", onclick: ouvrir }, photo(c.affiche, 185),
+    el("span", {}, el("strong", {}, c.titre), el("span", {}, [{ Films: "Film", Séries: "Série", Animés: "Animé", "Dessins animés": "Dessin animé" }[c.type], c.annee].filter(Boolean).join(", ")), ...(etat ? [el("small", {}, etat)] : []))), c.titre, async () => { await completerProposee(c); return completes.get(c.tmdb); }),
     ...(mien ? [] : [el("button", { "aria-label": `Je l'ai vu : ${c.titre}`, onclick: () => tenter(async () => (await ajouterTitre(c.type, c.titre, c)) ?? "Ajouté dans « À placer » ✓") }, "Vu")]));
 }
 /** Une saga entière, ou un titre absent de TMDB. */
