@@ -100,14 +100,13 @@ async function envoyerOrdre() {
 
 // --- Navigation : une vue, et parfois un écran ouvert par-dessus ---
 
-const [CLASSEMENT, A_VOIR, DECOUVRIR, ENSEMBLE] = ["Classement", "À voir", "À découvrir", "Regarder avec"];
-const VUES = { [CLASSEMENT]: "classement", [A_VOIR]: "avoir", [DECOUVRIR]: "decouvrir", [ENSEMBLE]: "ensemble" }; // nom dans style.css et icône
-const [FICHE, AVIS, ENVIES, PROPOSEE] = ["fiche", "avis", "envies", "proposee"];
-const ici = { vue: CLASSEMENT, type: TYPES[0], ecran: null, id: null, proposee: null };
+const [CLASSEMENT, A_VOIR, DECOUVRIR, AMIS, ENSEMBLE] = ["Classement", "À voir", "À découvrir", "Amis", "Regarder avec"];
+const VUES = { [CLASSEMENT]: "classement", [A_VOIR]: "avoir", [DECOUVRIR]: "decouvrir", [AMIS]: "amis", [ENSEMBLE]: "ensemble" }; // nom dans style.css et icône
+const [FICHE, AVIS, ENVIES, PROPOSEE, AMI] = ["fiche", "avis", "envies", "proposee", "ami"];
+const ici = { vue: CLASSEMENT, type: TYPES[0], ecran: null, id: null, proposee: null, ami: null }; // ami : membre dont la page est ouverte
 const calme = matchMedia("(prefers-reduced-motion:reduce)");
-let hauteur = 0; // défilement de la liste, à retrouver en revenant d'une fiche
 function aller(vers) {
-  if (!ici.ecran) hauteur = scrollY;
+  history.replaceState({ ...ici, y: scrollY }, ""); // défilement à retrouver au retour
   if ($("etat").querySelector("button")) dire(""); // « Annuler » ne concerne que la page quittée
   Object.assign(ici, { ecran: null, id: null, proposee: null }, vers);
   history.pushState({ ...ici }, "");
@@ -115,9 +114,10 @@ function aller(vers) {
 }
 addEventListener("popstate", ({ state }) => {
   if (!moi || !state) return;
-  Object.assign(ici, state);
+  const { y = 0, ...etat } = state;
+  Object.assign(ici, etat);
   if (ici.id && !oeuvres.has(ici.id)) ici.ecran = null; // titre retiré entre-temps
-  montrer(ici.ecran ? 0 : hauteur);
+  montrer(y);
 });
 function montrer(y) {
   if (ici.ecran === FICHE) {
@@ -126,7 +126,8 @@ function montrer(y) {
   }
   if (ici.vue === A_VOIR && !ici.ecran) ordre = [];
   if (ici.vue === DECOUVRIR && !ici.ecran) chargerConseils(ici.type);
-  if (ici.vue === ENSEMBLE && !ici.ecran) chargerMembres();
+  if (ici.ecran === AMI) chargerAmi(ici.ami);
+  if (ici.ecran === AMI || ([AMIS, ENSEMBLE].includes(ici.vue) && !ici.ecran)) chargerMembres();
   const peindre = () => {
     afficher();
     scrollTo(0, y);
@@ -139,6 +140,7 @@ function montrer(y) {
 const ICONES = {
   classement: '<path d="M4 20V11h5v9M9.5 20V4h5v16M15 20v-6h5v6"/>', decouvrir: '<rect x="8" y="3.5" width="11" height="15" rx="1.5"/><path d="M5 7.5v11A2 2 0 0 0 7 20.500h8"/>',
   avoir: '<path d="M3 6.500h18v3.700a1.800 1.800 0 0 0 0 3.600v3.700H3v-3.700a1.800 1.800 0 0 0 0-3.600zM15 9v1.200M15 13.800V15"/>',
+  amis: '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c0-3.900 2.900-6 6.500-6s6.500 2.100 6.500 6M15.500 4.900a3.500 3.500 0 0 1 0 6.200M18 14.700c2.200.8 3.500 2.600 3.500 5.300"/>',
   ensemble: '<path d="M5 13V7.500a2.500 2.500 0 0 1 5 0V13M14 13V7.500a2.500 2.500 0 0 1 5 0V13M3 11v7h18v-7M12 11v7M3 14.500h18"/>',
   poignee: '<path d="M5 9h14M5 15h14"/>', crayon: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
   droite: '<path d="M12 5v14M5 12h14"/>', gauche: '<path d="m6 6 12 12M18 6 6 18"/>', haut: '<path d="m5 12.500 4.500 4.500L19 7.500"/>', bas: '<path d="M9 9.200a3.200 3.200 0 1 1 4.700 2.800c-1.100.6-1.700 1.200-1.700 2.500M12 18.500v.1"/>',
@@ -153,7 +155,7 @@ function afficher() {
   $("retour").hidden = !ecran;
   $("vues").replaceChildren(...Object.keys(VUES).map((v) =>
     el("button", { "aria-current": v === vue ? "page" : "false", onclick: () => aller({ vue: v }) }, icone(VUES[v]), v)));
-  $("onglets").hidden = !!ecran || [A_VOIR, ENSEMBLE].includes(vue);
+  $("onglets").hidden = !!ecran || [A_VOIR, AMIS, ENSEMBLE].includes(vue);
   $("onglets").replaceChildren(...TYPES.map((t) =>
     el("button", { "aria-pressed": t === type, onclick: () => aller({ type: t }) }, t, ...(enAttente(t).length ? [el("i", { title: "Titres à placer" })] : []))));
   $("liste").hidden = !enListe;
@@ -163,6 +165,8 @@ function afficher() {
   else if (ecran === FICHE) $("volet").replaceChildren(...vueFiche(o));
   else if (ecran === ENVIES) $("volet").replaceChildren(...vueEnvies());
   else if (ecran === PROPOSEE) $("volet").replaceChildren(...vueProposee(ici.proposee));
+  else if (ecran === AMI) $("volet").replaceChildren(...vueAmi());
+  else if (vue === AMIS) $("volet").replaceChildren(...vueAmis());
   else if (vue === A_VOIR) $("volet").replaceChildren(...vueAVoir());
   else if (vue === ENSEMBLE) {
     $("volet").replaceChildren(...vueEnsemble());
@@ -171,7 +175,8 @@ function afficher() {
   else return afficherPaquet();
   affiche = ecran === AVIS ? affiche : null;
   if (ecran === PROPOSEE) projeter(ici.proposee, el("h2", {}, ici.proposee.titre), el("p", {}, generique(ici.proposee)));
-  else if (ecran === ENVIES || document.body.dataset.ecran === VUES[ENSEMBLE]) eclairer(null);
+  else if (ecran === AMI) projeterAmi();
+  else if (ecran === ENVIES || (!ecran && [AMIS, ENSEMBLE].includes(vue))) eclairer(null);
   else if (vue === A_VOIR && !o) enSalle ? projeterOeuvre(enSalle) : projeter({});
   else projeterOeuvre(o ?? oeuvres.get(classes(type)[0]?.oeuvre));
 }
@@ -364,27 +369,32 @@ async function chargerReponses(id) {
   autres = recu;
   $("reponses")?.replaceWith(reponses(oeuvres.get(id)));
 }
+/** Réponses d'un membre : [question, texte], sans les questions laissées vides. */
+function lignesAvis(a) {
+  const gouts = a.gouts ?? {};
+  return [
+    ["Le plus plu", a.forts.join(", ")],
+    ["Le moins plu", a.faibles.join(", ")],
+    ["Ambiance", gouts.ambiances?.join(", ")],
+    ["En veut encore", gouts.encore?.join(", ")],
+    ["À revoir ?", a.revoir],
+    ["En est à", a.ou_en],
+    ["Commentaire", a.note],
+  ].filter(([, texte]) => texte);
+}
+const listeAvis = (lignes) => el("dl", {}, ...lignes.flatMap(([question, texte]) => [el("dt", {}, question), el("dd", {}, texte)]));
 function reponses(o) {
   const carte = (a, qui) => {
-    const gouts = a.gouts ?? {};
-    const lignes = [
-      ["Le plus plu", a.forts.join(", ")],
-      ["Le moins plu", a.faibles.join(", ")],
-      ["Ambiance", gouts.ambiances?.join(", ")],
-      ["En veut encore", gouts.encore?.join(", ")],
-      ["À revoir ?", a.revoir],
-      ["En est à", a.ou_en],
-      ["Commentaire", a.note],
-    ].filter(([, texte]) => texte);
+    const lignes = lignesAvis(a);
     return el("article", {},
       el("h4", {}, qui, el("small", {}, a.place === null ? "Pas encore placé" : `N° ${a.place}`)),
-      lignes.length ? el("dl", {}, ...lignes.flatMap(([question, texte]) => [el("dt", {}, question), el("dd", {}, texte)])) : el("p", {}, "Pas encore de réponse."),
+      lignes.length ? listeAvis(lignes) : el("p", {}, "Pas encore de réponse."),
     );
   };
   return el("section", { id: "reponses" }, el("h3", {}, "Ce qu'on en pense"),
     ...(avis.has(o.id) ? [carte(avis.get(o.id), "Toi")] : []),
     ...(typeof autres === "string" ? [el("p", {}, autres)]
-      : autres.length ? autres.map((a) => carte(a, a.membres.pseudo))
+      : autres.length ? autres.map((a) => carte(a, el("button", { className: "lien", onclick: () => ouvrirAmi(a.membre) }, a.membres.pseudo)))
       : [el("p", {}, "Personne d'autre n'a encore ce titre dans sa liste.")]),
   );
 }
@@ -1005,6 +1015,7 @@ async function chargerMembres() {
     console.error(e);
     membres ??= "Membres pas chargés. Vérifie ta connexion, puis rouvre cette page.";
   }
+  if (ici.ecran === AMI || (ici.vue === AMIS && !ici.ecran)) return chargerPremiers();
   if (ici.vue !== ENSEMBLE || ici.ecran) return;
   afficher();
   chercherTrios();
@@ -1088,6 +1099,136 @@ function vueProposee(c) {
       el("dl", {}, el("dt", {}, "En streaming"), el("dd", {}, c.streaming.join(", ") || "Aucune plateforme"), el("dt", {}, "Location, achat"), el("dd", {}, c.achat.join(", ") || "Aucune boutique")),
       el("p", { className: "petit" }, "D'après JustWatch via TMDB.")),
   ];
+}
+
+// --- Amis : les membres, puis la page de chacun : classement, avis, historique ---
+
+let premiers = null; // n° 1 de chaque membre dans chaque catégorie
+const dossiers = new Map(); // membre → { avis, episodes } ; `rate` : pas chargé
+const choixAmi = { partie: "Classement", type: TYPES[0] };
+const HISTORIQUE = 300; // épisodes lus au plus
+/** Un ami a peut-être ajouté un titre que cette page ne connaît pas encore. */
+async function completer(liste) {
+  if (liste.some((a) => !oeuvres.has(a.oeuvre))) await Promise.all([charger(), lirePlateformes()]);
+  return liste.filter((a) => oeuvres.has(a.oeuvre));
+}
+async function chargerPremiers() {
+  const pour = moi;
+  try {
+    const recus = await completer(lire(await base.from("avis").select("membre, oeuvre, place").eq("place", 1).neq("membre", moi)));
+    if (pour !== moi) return;
+    premiers = recus;
+  } catch (e) {
+    console.error(e); // la liste des membres suffit
+  }
+  if (ici.ecran === AMI || (ici.vue === AMIS && !ici.ecran)) afficher();
+}
+async function chargerAmi(id) {
+  const pour = moi;
+  let recu;
+  try {
+    const [sesAvis, episodes] = await Promise.all([
+      base.from("avis").select().eq("membre", id).order("place").then(lire).then(completer),
+      base.from("episodes").select("oeuvre, saison, episode, vu_le").eq("membre", id).not("vu_le", "is", null).order("vu_le", { ascending: false }).limit(HISTORIQUE).then(lire).then(completer),
+    ]);
+    recu = { avis: sesAvis, episodes };
+  } catch (e) {
+    console.error(e);
+    recu = dossiers.get(id)?.avis ? dossiers.get(id) : { rate: true };
+  }
+  if (pour !== moi) return;
+  const premiere = !dossiers.get(id)?.avis;
+  dossiers.set(id, recu);
+  if (ici.ecran !== AMI || ici.ami !== id) return;
+  if (premiere && recu.avis && !recu.avis.some((a) => a.place && oeuvres.get(a.oeuvre).type === choixAmi.type))
+    choixAmi.type = TYPES.find((t) => recu.avis.some((a) => a.place && oeuvres.get(a.oeuvre).type === t)) ?? choixAmi.type;
+  afficher();
+}
+function ouvrirAmi(id) {
+  Object.assign(choixAmi, { partie: "Classement", type: TYPES.find((t) => dossiers.get(id)?.avis?.some((a) => a.place && oeuvres.get(a.oeuvre)?.type === t)) ?? TYPES[0] });
+  aller({ ecran: AMI, ami: id });
+}
+function vueAmis() {
+  const carte = (m) => {
+    const siens = TYPES.map((t) => premiers?.find((a) => a.membre === m.id && oeuvres.get(a.oeuvre)?.type === t)).filter(Boolean).map((a) => oeuvres.get(a.oeuvre));
+    return el("li", {}, el("button", { onclick: () => ouvrirAmi(m.id) },
+      el("strong", {}, m.pseudo),
+      el("small", {}, siens.length ? "Ses numéros 1" : premiers ? "Aucun titre classé pour l'instant" : ""),
+      el("span", { className: "numeros" }, ...siens.map((o) => el("span", {}, photo(fiche(o.id).affiche, 185), el("small", {}, o.titre))))));
+  };
+  return [el("h2", {}, "Amis"),
+    ...(typeof membres === "string" ? [el("p", {}, membres)] : !membres ? [el("p", {}, "Chargement…")]
+      : !membres.length ? [el("p", {}, "Personne d'autre n'est encore inscrit. Envoie ton lien d'invitation à un ami.")]
+      : [el("ul", { className: "membres" }, ...membres.map(carte))])];
+}
+const nomAmi = () => (Array.isArray(membres) ? pseudoDe(ici.ami) : "");
+function projeterAmi() {
+  const siens = dossiers.get(ici.ami)?.avis ?? [];
+  const places = siens.filter((a) => a.place), communs = places.filter((a) => avis.get(a.oeuvre)?.place).length;
+  const premier = places.find((a) => a.place === 1 && oeuvres.get(a.oeuvre)?.type === choixAmi.type) ?? places[0];
+  projeter(premier ? fiche(premier.oeuvre) : {}, el("h2", {}, nomAmi()),
+    el("p", {}, places.length ? `${places.length} titre${places.length > 1 ? "s" : ""} classé${places.length > 1 ? "s" : ""}, dont ${communs} en commun avec toi` : ""));
+}
+function vueAmi() {
+  const d = dossiers.get(ici.ami);
+  if (!d) return [el("p", {}, "Chargement…")];
+  if (d.rate) return [el("p", {}, "Sa page n'est pas chargée. Vérifie ta connexion et réessaie."), el("div", { className: "choix" }, el("button", { className: "fort", onclick: () => chargerAmi(ici.ami) }, "Réessayer"))];
+  const { partie, type } = choixAmi;
+  const choisir = (valeurs, n) => () => {
+    Object.assign(choixAmi, valeurs);
+    afficher();
+    $("volet").querySelectorAll(".parties button, .types button")[n].focus({ preventScroll: true });
+  };
+  const PARTIES = { Classement: classementAmi, Avis: avisAmi, Historique: historiqueAmi };
+  const noms = Object.keys(PARTIES);
+  const siens = d.avis.filter((a) => oeuvres.get(a.oeuvre)?.type === type);
+  return [
+    el("div", { className: "parties", role: "group", "aria-label": "Afficher" }, ...noms.map((p, i) => el("button", { "aria-pressed": p === partie, onclick: choisir({ partie: p }, i) }, p))),
+    ...(partie === "Historique" ? [] : [el("div", { className: "types", role: "group", "aria-label": "Catégorie" }, ...TYPES.map((t, i) => el("button", { "aria-pressed": t === type, onclick: choisir({ type: t }, noms.length + i) }, t)))]),
+    PARTIES[partie](partie === "Historique" ? d : siens),
+  ];
+}
+function classementAmi(siens) {
+  const places = siens.filter((a) => a.place);
+  if (!places.length) return el("p", {}, `${nomAmi()} n'a encore rien classé ici.`);
+  return el("ol", { className: "sien" }, ...places.map((a, i) => {
+    const o = oeuvres.get(a.oeuvre), mienne = avis.get(o.id);
+    return el("li", { className: "oeuvre" }, el("b", {}, i + 1), vignette(o),
+      titreSimple(o, mienne?.place ? `Toi : n° ${mienne.place}` : mienne ? "Dans ta liste, à placer" : envies.get(o.id)?.refus === false ? "Dans tes « Pourquoi pas »" : "Pas dans ta liste"));
+  }));
+}
+function avisAmi(siens) {
+  const remplis = siens.map((a) => [a, lignesAvis(a).filter(([question]) => question !== "Commentaire")]).filter(([a, lignes]) => a.note || lignes.length);
+  if (!remplis.length) return el("p", {}, `${nomAmi()} n'a pas encore donné d'avis ici.`);
+  return el("ul", { className: "critiques" }, ...remplis.map(([a, lignes]) => {
+    const o = oeuvres.get(a.oeuvre);
+    return el("li", {}, vignette(o), el("div", {}, titreSimple(o, a.place ? `N° ${a.place}` : "Pas encore placé"),
+      ...(a.note ? [el("blockquote", {}, a.note)] : []), ...(lignes.length ? [listeAvis(lignes)] : [])));
+  }));
+}
+/** Par jour : épisodes cochés, regroupés par saison, et titres ajoutés (historique.sql). */
+function historiqueAmi(d) {
+  const jours = new Map(); // jour → clé → { o, episodes, quand }
+  const noter = (quand, cle, oeuvre, episode) => {
+    const jour = new Date(quand).toLocaleDateString("sv");
+    if (!jours.has(jour)) jours.set(jour, new Map());
+    const j = jours.get(jour);
+    if (!j.has(cle)) j.set(cle, { o: oeuvres.get(oeuvre), quand, episodes: [] });
+    if (episode) j.get(cle).episodes.push(episode);
+  };
+  for (const e of d.episodes) noter(e.vu_le, `${e.oeuvre}/${e.saison}`, e.oeuvre, [e.saison, e.episode]);
+  for (const a of d.avis) if (a.ajoute_le) noter(a.ajoute_le, `avis/${a.oeuvre}`, a.oeuvre);
+  if (!jours.size) return el("p", {}, `Rien pour l'instant. Les épisodes que ${nomAmi()} coche s'afficheront ici, jour par jour.`);
+  const nomJour = (jour) => {
+    const il_y_a = Math.round((jourDe(dateDuJour()) - jourDe(jour)) / JOUR);
+    return il_y_a <= 0 ? "Aujourd'hui" : il_y_a === 1 ? "Hier" : jourDe(jour).toLocaleDateString("fr-FR", { day: "numeric", month: "long", ...(jour.slice(0, 4) !== dateDuJour().slice(0, 4) && { year: "numeric" }) });
+  };
+  const resumerVus = (liste) => {
+    const [s] = liste[0], n = liste.map(([, x]) => x).sort((a, b) => a - b);
+    return n.length === 1 ? nomEpisode(liste[0]) : n.at(-1) - n[0] === n.length - 1 ? `Saison ${s}, épisodes ${n[0]} à ${n.at(-1)}` : `Saison ${s}, ${n.length} épisodes`;
+  };
+  return el("div", { className: "journal" }, ...[...jours].sort(([a], [b]) => b.localeCompare(a)).map(([jour, j]) => el("section", {}, el("h3", {}, nomJour(jour)),
+    el("ul", {}, ...[...j.values()].sort((a, b) => b.quand.localeCompare(a.quand)).map(({ o, episodes }) => el("li", {}, vignette(o), titreSimple(o, episodes.length ? resumerVus(episodes) : "Ajouté à sa liste")))))));
 }
 
 // --- Ajouter ou retirer un titre ---
@@ -1302,6 +1443,8 @@ async function entrer(id) {
   conseils.clear();
   trios.clear();
   invites.clear();
+  dossiers.clear();
+  premiers = null;
   membres = null;
   amis = [];
   ecartees.clear();
