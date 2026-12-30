@@ -399,7 +399,7 @@ document.body.append(el("dialog", { id: "bande", "aria-label": "Bande-annonce", 
 
 const souris = matchMedia("(hover:hover) and (pointer:fine)"); // pas au doigt : rien à survoler
 const YOUTUBE = "https://www.youtube-nocookie.com";
-const [REPOS_SOURIS, MASQUE, COMMANDES, SECOURS, PATIENCE, DUREE_EXTRAIT] = [350, 250, 4200, 2600, 15000, 25000]; // ms ; commandes : YouTube montre les siennes quatre secondes à chaque départ, l'image du film les couvre ; secours : montrer même sans signal de départ
+const [REPOS_SOURIS, MASQUE, COMMANDES, SECOURS, PATIENCE, DUREE_EXTRAIT] = [350, 250, 4400, 2600, 15000, 25000]; // ms ; commandes : YouTube montre les siennes quatre secondes à chaque départ, au centre : on cadre à côté ; secours : montrer même sans signal de départ
 let extrait = null; // { source : élément survolé, cadre : où joue la vidéo, minuteries, lecteur, cle, joue, lance }
 const DEBUT_EXTRAIT = 10; // secondes sautées : les logos des studios
 /** Réglages gardés sur cet appareil, et cases à cocher dans le compte. */
@@ -474,7 +474,7 @@ function arreterExtrait() {
   minuteries.forEach(clearTimeout);
   $("toile").classList.remove("joue");
   if (l) {
-    l.boite.classList.remove("lance", "iris", "incertain"); // cachée d'abord : YouTube affiche un logo en pause
+    l.boite.classList.remove("lance", "decadre", "incertain"); // cachée d'abord : YouTube affiche un logo en pause
     l.voulue = null;
     ordonner(l, "mute");
     ordonner(l, "pauseVideo");
@@ -539,11 +539,19 @@ addEventListener("message", ({ origin, source, data }) => {
     e.joue = true;
     l.boite.inert = true;
     l.boite.classList.remove("incertain");
-    l.boite.classList.add("iris");
-    e.minuteries.push(setTimeout(() => l.boite.classList.remove("iris"), COMMANDES), setTimeout(montrerExtrait, MASQUE, e), setTimeout(finirExtrait, DUREE_EXTRAIT, e));
+    decadrer(l);
+    e.minuteries.push(setTimeout(() => l.boite.classList.remove("decadre"), COMMANDES), setTimeout(montrerExtrait, MASQUE, e), setTimeout(finirExtrait, DUREE_EXTRAIT, e));
     if (e.lance && souris.matches && son.oui) monterSon(e);
   }
 });
+/** Le centre de la vidéo passe juste hors du cadre, à gauche. Zoome si elle n'est pas assez large pour ça. */
+function decadrer({ boite, video }) {
+  const bord = 40; // la moitié du bouton de YouTube, et un peu d'air
+  const zoom = Math.max(1.34, boite.clientWidth / (video.offsetWidth / 2 - bord));
+  boite.style.setProperty("--zoom", zoom);
+  boite.style.setProperty("--ecart", `${-boite.clientWidth / 2 - bord * zoom}px`);
+  boite.classList.add("decadre");
+}
 function montrerExtrait(e) {
   if (e.lance) return;
   e.lance = true;
