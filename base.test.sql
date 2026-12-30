@@ -1,5 +1,5 @@
 -- Vérifie les droits avec deux faux membres, puis annule tout : rien ne reste dans la base.
--- À coller dans Supabase → SQL Editor, après base.sql et programme.sql. « Success » : tout va bien. Sinon, l'erreur dit ce qui cloche.
+-- À coller dans Supabase → SQL Editor, après base.sql, programme.sql et episodes.sql. « Success » : tout va bien. Sinon, l'erreur dit ce qui cloche.
 begin;
 
 insert into auth.users (id, email) values
@@ -15,6 +15,7 @@ insert into public.oeuvres (type, titre) values ('Films', 'Titre de test A');
 insert into public.avis (oeuvre, note) select id, 'avis de A' from public.oeuvres where titre = 'Titre de test A';
 select public.classer(array(select id from public.oeuvres where titre = 'Titre de test A'));
 insert into public.envies (oeuvre, mois) select id, '2027-01-01' from public.oeuvres where titre = 'Titre de test A';
+insert into public.episodes (oeuvre, saison, episode) select id, 1, n from public.oeuvres cross join generate_series(1, 3) n where titre = 'Titre de test A';
 
 -- Membre B : lit tout, mais ne touche à rien de A.
 set local request.jwt.claims = '{"sub":"00000000-0000-4000-8000-00000000000b","role":"authenticated"}';
@@ -39,6 +40,25 @@ begin
   delete from public.oeuvres where titre = 'Titre de test A';
   get diagnostics n = row_count;
   assert n = 0, 'B a pu effacer un titre ajouté par A';
+
+  select count(*) into n from public.progression where membre = a and saison = 1 and vus = '{1,2,3}' and dernier is not null;
+  assert n = 1, 'B devrait voir les 3 épisodes cochés par A';
+
+  delete from public.episodes where membre = a;
+  get diagnostics n = row_count;
+  assert n = 0, 'B a pu décocher les épisodes de A';
+
+  begin
+    insert into public.episodes (membre, oeuvre, saison, episode) select a, id, 1, 4 from public.oeuvres where titre = 'Titre de test A';
+    assert false, 'B a pu cocher au nom de A';
+  exception when insufficient_privilege then null;
+  end;
+
+  insert into public.episodes (oeuvre, saison, episode, vu_le) select id, 1, 1, null from public.oeuvres where titre = 'Titre de test A';
+  insert into public.episodes (oeuvre, saison, episode) select id, 1, 1 from public.oeuvres where titre = 'Titre de test A' on conflict do nothing;
+  delete from public.episodes where membre = (select auth.uid());
+  get diagnostics n = row_count;
+  assert n = 1, 'B devrait décocher son épisode, compté une seule fois';
 
   select count(*) into n from public.envies where membre = a;
   assert n = 0, 'B voit le programme de A';
@@ -81,7 +101,7 @@ set local role anon;
 do $$
 declare t text;
 begin
-  foreach t in array array['membres', 'oeuvres', 'avis', 'envies'] loop
+  foreach t in array array['membres', 'oeuvres', 'avis', 'envies', 'episodes', 'progression'] loop
     begin
       execute format('select 1 from public.%I limit 1', t);
       assert false, 'Un visiteur peut lire ' || t;
