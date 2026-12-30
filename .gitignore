@@ -2,3 +2,4 @@ donnees.json
 .env
 CLAUDE.md
 .claude/
+import.sql

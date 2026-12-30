@@ -9,36 +9,74 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icone-192.png">
 <link rel="apple-touch-icon" href="icone-192.png">
-<style>
-:root{--salle:#1c0a0d;--pli:#5e0a10;--rouge:#c4171f;--ecran:#f3f6fa;--encre:#1d1b1a}
-*{box-sizing:border-box}
-body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:8vh 12vw;background:var(--salle);color:var(--encre);font:1.125rem/1.5 system-ui,sans-serif}
-/* Le rideau se resserre vers les bords : ses plis se tassent, comme un vrai. */
-.rideau{position:fixed;inset-block:0;width:50vw;background:repeating-linear-gradient(90deg,var(--pli) 0,var(--rouge) 4vw,var(--pli) 8vw);transform:scaleX(.16);animation:ouvrir 1.8s cubic-bezier(.7,0,.2,1)}
-.gauche{left:0;transform-origin:left}
-.droite{right:0;transform-origin:right}
-@keyframes ouvrir{from{transform:scaleX(1)}}
-main{width:min(100%,46rem);background:var(--ecran);padding:clamp(1.5rem,6vw,4rem);box-shadow:0 0 9rem rgb(243 246 250/.3)}
-h1{margin:0 0 .25em;font-size:clamp(3.5rem,17vw,9rem);line-height:1;font-weight:800;letter-spacing:-.055em;color:var(--rouge)}
-p{margin:0 0 1rem;max-width:34rem}
-.but{font-size:1.375rem;line-height:1.35;font-weight:600}
-h2{margin:2rem 0 .25rem;font-size:1.125rem}
-ul{margin:0;padding-left:1.2rem}
-@media (prefers-reduced-motion:reduce){.rideau{animation:none}}
-</style>
+<link rel="stylesheet" href="style.css">
+<script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js" integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.7/Sortable.min.js" integrity="sha384-DgmC6Xe2bSN2WjTDXzWYbUbxyhNP+NNkGDR/g78pCXV7E7rcVTGxVg0uIVCUUcBc" crossorigin="anonymous"></script>
+<script defer src="app.js"></script>
 </head>
 <body>
-<main>
-<h1>Seenly</h1>
-<p class="but">Classe tes films, séries, animés et dessins animés, et vois ce que tes amis en ont pensé.</p>
-<p>L'application est en construction. L'inscription se fera sur invitation.</p>
-<h2>L'ajouter à ton téléphone</h2>
-<ul>
-<li>Android : menu ⋮ de Chrome, puis « Ajouter à l'écran d'accueil ».</li>
-<li>iPhone : bouton Partager de Safari, puis « Sur l'écran d'accueil ».</li>
-</ul>
-</main>
-<div class="rideau gauche" aria-hidden="true"></div>
-<div class="rideau droite" aria-hidden="true"></div>
+
+<div id="entree">
+  <main class="ecran">
+    <h1>Seenly</h1>
+    <p class="but">Classe tes films, séries, animés et dessins animés, et vois ce que tes amis en ont pensé.</p>
+    <form id="connexion" hidden>
+      <label for="email">Ton adresse e-mail</label>
+      <div class="ligne">
+        <input id="email" type="email" autocomplete="email" required>
+        <button class="fort">Recevoir mon lien</button>
+      </div>
+    </form>
+    <form id="bienvenue" hidden>
+      <label for="pseudo">Ton pseudo, visible par les autres membres</label>
+      <div class="ligne">
+        <input id="pseudo" maxlength="30" autocomplete="nickname" required>
+        <button class="fort">Commencer</button>
+      </div>
+    </form>
+    <p id="info" role="status"></p>
+    <p>L'inscription se fait sur invitation.</p>
+    <details>
+      <summary>L'ajouter à ton téléphone</summary>
+      <ul>
+        <li>Android : menu ⋮ de Chrome, puis « Ajouter à l'écran d'accueil ».</li>
+        <li>iPhone : bouton Partager de Safari, puis « Sur l'écran d'accueil ».</li>
+      </ul>
+    </details>
+  </main>
+  <div class="rideau gauche" aria-hidden="true"></div>
+  <div class="rideau droite" aria-hidden="true"></div>
+</div>
+
+<div id="appli" hidden>
+  <header>
+    <h1>Seenly</h1>
+    <button id="sortir">Se déconnecter</button>
+  </header>
+  <main>
+    <section id="avis" hidden></section>
+    <nav id="onglets" aria-label="Catégories"></nav>
+    <form id="ajout">
+      <input id="titre" list="connus" maxlength="120" autocomplete="off" required>
+      <datalist id="connus"></datalist>
+      <select id="suite" aria-label="Y aura-t-il une suite ?">
+        <option value="">Suite : je ne sais pas</option>
+        <option value="attente">Une suite est attendue</option>
+        <option value="fini">C'est terminé</option>
+      </select>
+      <button class="fort">Ajouter</button>
+    </form>
+    <section id="attente" hidden>
+      <h2>File d'attente</h2>
+      <p>Glisse le titre dans ton classement par la poignée ☰, ou choisis sa place.</p>
+      <ul id="file"></ul>
+    </section>
+    <h2 id="categorie"></h2>
+    <p id="vide" hidden>Rien ici pour l'instant. Ajoute un premier titre ci-dessus.</p>
+    <ol id="classement"></ol>
+  </main>
+  <p id="etat" role="status"></p>
+</div>
+
 </body>
 </html>

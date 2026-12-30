@@ -1,0 +1,70 @@
+:root{--salle:#1c0a0d;--pli:#5e0a10;--rouge:#c4171f;--ecran:#f3f6fa;--encre:#1d1b1a;
+  --fond:var(--ecran);--carte:#fff;--texte:var(--encre);--doux:#5f6670;--trait:#d8dee6;--accent:var(--rouge);--sur-accent:#fff}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--fond:var(--salle);--carte:#2c1519;--texte:#f3eeee;--doux:#b9a5a8;--trait:#4a282d;--accent:#ff6a6f;--sur-accent:var(--salle)}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--fond);color:var(--texte);font:1rem/1.45 system-ui,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit;background:var(--carte);border:1px solid var(--trait);border-radius:8px;padding:.55rem .75rem;min-height:2.6rem}
+button{cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+.fort{background:var(--accent);border-color:var(--accent);color:var(--sur-accent);font-weight:700}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+/* Entrée : le rideau s'ouvre sur l'écran. L'écran reste clair, même en mode sombre. */
+#entree{min-height:100dvh;display:grid;place-items:center;padding:8vh 12vw;background:var(--salle);
+  --carte:#fff;--trait:#c3cbd5;--accent:var(--rouge);--sur-accent:#fff;color:var(--encre);color-scheme:light;font-size:1.125rem}
+.rideau{position:fixed;inset-block:0;width:50vw;background:repeating-linear-gradient(90deg,var(--pli) 0,var(--rouge) 4vw,var(--pli) 8vw);transform:scaleX(.16);animation:ouvrir 1.8s cubic-bezier(.7,0,.2,1)}
+.gauche{left:0;transform-origin:left}
+.droite{right:0;transform-origin:right}
+@keyframes ouvrir{from{transform:scaleX(1)}}
+.ecran{width:min(100%,46rem);background:var(--ecran);padding:clamp(1.5rem,6vw,4rem);box-shadow:0 0 9rem rgb(243 246 250/.3)}
+.ecran h1{margin:0 0 .25em;font-size:clamp(3.5rem,17vw,9rem);line-height:1;font-weight:800;letter-spacing:-.055em;color:var(--rouge)}
+.ecran p{margin:0 0 1rem;max-width:34rem}
+.but{font-size:1.375rem;line-height:1.35;font-weight:600}
+.ecran form{margin:1.5rem 0 1rem}
+.ecran label{display:block;margin-bottom:.4rem;font-weight:600}
+.ligne{display:flex;flex-wrap:wrap;gap:.5rem}
+.ligne input{flex:1 1 13rem;min-width:0}
+#info{font-weight:600}
+#info:empty{display:none}
+summary{cursor:pointer}
+details ul{margin:.5rem 0 0;padding-left:1.2rem}
+
+/* Appli */
+#appli header{display:flex;align-items:center;justify-content:space-between;padding:.6rem max(1rem,calc(50vw - 20rem));background:repeating-linear-gradient(90deg,var(--pli) 0,var(--rouge) 1.1rem,var(--pli) 2.2rem)}
+#appli h1{margin:0;font-size:1.9rem;line-height:1;font-weight:800;letter-spacing:-.05em;color:#fff}
+#sortir{background:var(--pli);border-color:transparent;color:#fff}
+#appli main{max-width:42rem;margin:0 auto;padding:1rem 1rem 5rem}
+h2{margin:1.5rem 0 .5rem;font-size:1.15rem}
+#attente p,#vide{margin:0 0 .5rem;color:var(--doux)}
+nav{display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:1rem}
+[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--sur-accent);font-weight:700}
+#ajout{display:flex;flex-wrap:wrap;gap:.4rem}
+#titre{flex:1 1 100%}
+#suite{flex:1;min-width:0}
+ol,#file{list-style:none;margin:0;padding:0}
+.oeuvre{display:flex;align-items:center;gap:.4rem;background:var(--carte);border:1px solid var(--trait);border-radius:10px;padding:.45rem .5rem;margin-bottom:.4rem}
+#file .oeuvre{border:2px dashed var(--accent);flex-wrap:wrap}
+.poignee{padding:.5rem;color:var(--doux);font-size:1.2rem;cursor:grab;touch-action:none;user-select:none}
+.rang{flex:none;width:2rem;text-align:center;font-weight:700;color:var(--doux)}
+.nom{flex:1;min-width:0;overflow-wrap:anywhere}
+#file .nom{flex-basis:60%}
+.nom small{display:block;color:var(--doux)}
+.oeuvre button{flex:none;min-width:2.4rem;min-height:2.4rem;padding:.2rem .5rem}
+.oeuvre select{flex:1 1 12rem;min-width:0}
+.fantome{opacity:.35}
+.sortable-fallback{box-shadow:0 8px 20px #0005;opacity:.95!important}
+
+#avis{background:var(--carte);border:2px solid var(--accent);border-radius:12px;padding:1rem;margin-bottom:1rem}
+#avis h2{margin:0}
+fieldset{border:0;margin:1rem 0 0;padding:0;min-width:0}
+legend{padding:0;margin-bottom:.4rem;font-weight:700}
+fieldset p{margin:0 0 .5rem;color:var(--doux)}
+.choix{display:flex;flex-wrap:wrap;gap:.4rem}
+.choix button{border-radius:1.4rem}
+#avis input,#avis textarea{width:100%;background:var(--fond)}
+.actions{display:flex;gap:.5rem;margin-top:1rem}
+
+#etat{position:fixed;left:50%;bottom:1rem;transform:translateX(-50%);margin:0;width:max-content;max-width:calc(100vw - 2rem);padding:.45rem .9rem;border-radius:8px;background:var(--texte);color:var(--fond)}
+#etat:empty{display:none}
+@media (prefers-reduced-motion:reduce){.rideau{animation:none}}

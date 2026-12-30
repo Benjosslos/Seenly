@@ -4,7 +4,13 @@
 import { globSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const VARIANTE = / (standard with ads|amazon channel|apple tv channel)$/i;
+const VARIANTE = / ((standard )?with ads|amazon channel|apple tv channel)$/i;
+const nomCourt = (nom) => nom.trim().replace(/^(Animation|Anime) Digital Network/, "ADN").replace(/^Paramount Plus/, "Paramount+");
+// Films que TMDB ne range pas dans la saga : numéro de la saga → numéros des films.
+const HORS_SAGA = {
+  131635: [695721, 1300968], // Hunger Games : La Ballade du serpent, Lever de soleil sur la moisson
+  86055: [479455], // Men in Black: International
+};
 
 async function tmdb(chemin, params = {}) {
   const url = new URL(`https://api.themoviedb.org/3/${chemin}`);
@@ -49,27 +55,31 @@ async function filmsDeLaSaga(id) {
   if (!collection) return [id];
   const { parts } = await tmdb(`collection/${collection.id}`);
   const aujourdhui = new Date().toISOString().slice(0, 10);
-  return parts.filter((p) => p.release_date && p.release_date <= aujourdhui).map((p) => p.id);
+  const sortis = parts
+    .filter((p) => p.release_date && p.release_date <= aujourdhui)
+    .sort((a, b) => a.release_date.localeCompare(b.release_date));
+  return [...sortis.map((p) => p.id), ...(HORS_SAGA[collection.id] ?? [])];
 }
 
 /** `offres` : la partie France de TMDB pour chaque film (undefined si rien n'est disponible). */
 export function creerLigne(offres, date) {
-  const lister = (...types) => {
+  const lister = (max, ...types) => {
     const total = new Map();
     for (const offre of offres) {
-      const noms = new Set(types.flatMap((t) => offre?.[t] ?? []).map((p) => p.provider_name.trim()));
+      const noms = new Set(types.flatMap((t) => offre?.[t] ?? []).map((p) => nomCourt(p.provider_name)));
       for (const nom of noms) {
         if (VARIANTE.test(nom) && noms.has(nom.replace(VARIANTE, ""))) continue;
         total.set(nom, (total.get(nom) ?? 0) + 1);
       }
     }
-    return [...total]
+    const noms = [...total]
       .sort((a, b) => b[1] - a[1])
-      .map(([nom, n]) => (n === offres.length ? nom : `${nom} (${n}/${offres.length} films)`))
-      .join(", ");
+      .map(([nom, n]) => (n === offres.length ? nom : `${nom} (${n}/${offres.length} films)`));
+    const reste = noms.length - max;
+    return noms.slice(0, max).join(", ") + (reste > 0 ? ` et ${reste} autre${reste > 1 ? "s" : ""}` : "");
   };
-  const streaming = lister("flatrate", "free", "ads");
-  const achat = lister("rent", "buy");
+  const streaming = lister(Infinity, "flatrate", "free", "ads");
+  const achat = lister(3, "rent", "buy");
   const texte = [streaming, achat && `location ou achat : ${achat}`].filter(Boolean).join(" ; ");
   const lien = offres.find((o) => o?.link)?.link;
   const source = lien ? `[JustWatch via TMDB](${lien})` : "JustWatch via TMDB";

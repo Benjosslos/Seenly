@@ -22,6 +22,16 @@ test("liste les plateformes sans les variantes en double", () => {
   );
 });
 
+test("raccourcit les noms et la liste des boutiques", () => {
+  const offre = {
+    flatrate: p("Prime", "Prime with Ads", "Animation Digital Network", "Anime Digital Network Amazon Channel"),
+    rent: p("A", "B", "C", "D"),
+    buy: p("A", "E"),
+  };
+  assert.match(creerLigne([offre], "j"), /: Prime, ADN ; location ou achat : A, B, C et 2 autres \(/);
+  assert.match(creerLigne([{ buy: p("A", "B", "C", "D") }], "j"), /: A, B, C et 1 autre \(/);
+});
+
 test("compte les films d'une saga et accepte l'absence d'offre", () => {
   assert.match(creerLigne([{ flatrate: p("Max") }, { flatrate: p("Netflix", "Max") }], "j"), /: Max, Netflix \(1\/2 films\) \(/);
   assert.equal(creerLigne([undefined], "j"), "- Où regarder : aucune plateforme en France (JustWatch via TMDB, j)");
