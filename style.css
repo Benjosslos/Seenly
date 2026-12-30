@@ -36,22 +36,31 @@ details ul{margin:.5rem 0 0;padding-left:1.2rem}
 #sortir{background:var(--pli);border-color:transparent;color:#fff}
 #appli main{max-width:42rem;margin:0 auto;padding:1rem 1rem 5rem}
 h2{margin:1.5rem 0 .5rem;font-size:1.15rem}
-#attente p,#vide{margin:0 0 .5rem;color:var(--doux)}
+#attente p,#vide,#aide{margin:0 0 .5rem;color:var(--doux)}
 nav{display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:1rem}
 [aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--sur-accent);font-weight:700}
 #ajout{display:flex;flex-wrap:wrap;gap:.4rem}
 #titre{flex:1 1 100%}
 #suite{flex:1;min-width:0}
 ol,#file{list-style:none;margin:0;padding:0}
-.oeuvre{display:flex;align-items:center;gap:.4rem;background:var(--carte);border:1px solid var(--trait);border-radius:10px;padding:.45rem .5rem;margin-bottom:.4rem}
-#file .oeuvre{border:2px dashed var(--accent);flex-wrap:wrap}
+.oeuvre{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;background:var(--carte);border:1px solid var(--trait);border-radius:10px;padding:.45rem .5rem;margin-bottom:.4rem}
+#file .oeuvre{border:2px dashed var(--accent)}
 .poignee{padding:.5rem;color:var(--doux);font-size:1.2rem;cursor:grab;touch-action:none;user-select:none}
 .rang{flex:none;width:2rem;text-align:center;font-weight:700;color:var(--doux)}
-.nom{flex:1;min-width:0;overflow-wrap:anywhere}
+.oeuvre .nom{flex:1;min-width:0;overflow-wrap:anywhere;background:none;border:0;padding:.2rem 0;text-align:left}
 #file .nom{flex-basis:60%}
 .nom small{display:block;color:var(--doux)}
 .oeuvre button{flex:none;min-width:2.4rem;min-height:2.4rem;padding:.2rem .5rem}
 .oeuvre select{flex:1 1 12rem;min-width:0}
+#reponses{flex:1 1 100%;min-width:0}
+#reponses article{border-top:1px solid var(--trait);padding:.7rem .5rem}
+#reponses h3{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 .8rem;margin:0 0 .3rem;font-size:1rem;overflow-wrap:anywhere}
+#reponses small{font-weight:400;color:var(--doux)}
+#reponses p{margin:0;color:var(--doux)}
+#reponses>p{border-top:1px solid var(--trait);padding:.7rem .5rem}
+dl{display:grid;grid-template-columns:7rem minmax(0,1fr);gap:.25rem .8rem;margin:0}
+dt{color:var(--doux)}
+dd{margin:0;white-space:pre-line;overflow-wrap:anywhere}
 .fantome{opacity:.35}
 .sortable-fallback{box-shadow:0 8px 20px #0005;opacity:.95!important}
 

@@ -92,7 +92,7 @@ const texteSuite = (o) => o.suite_etat && (o.suite_etat === "attente" ? "⏳ " :
 function ligne(a, i, ids) {
   const o = oeuvres.get(a.oeuvre);
   const classe = a.place !== null;
-  const nom = el("span", { className: "nom" }, o.titre);
+  const nom = el("button", { className: "nom", "aria-expanded": o.id === ouverte, onclick: () => basculer(o.id) }, o.titre);
   if (o.suite_etat) nom.append(el("small", {}, texteSuite(o)));
   if (a.ou_en) nom.append(el("small", {}, "Où tu en es : " + a.ou_en));
   const li = el("li", { className: "oeuvre" }, el("span", { className: "poignee", "aria-hidden": "true" }, "☰"));
@@ -113,6 +113,7 @@ function ligne(a, i, ids) {
     place.onchange = () => ranger(o.type, ids.toSpliced(+place.value, 0, o.id));
     li.append(nom, place, el("button", { "aria-label": `Retirer ${o.titre}`, onclick: () => retirer(o) }, "Retirer"));
   }
+  if (o.id === ouverte) li.append(reponses(o));
   return li;
 }
 
@@ -130,9 +131,53 @@ function afficher() {
   const ids = liste.map((a) => a.oeuvre);
   $("categorie").textContent = `${onglet} (${liste.length})`;
   $("vide").hidden = liste.length + file.length > 0;
+  $("aide").hidden = !liste.length;
   $("attente").hidden = !file.length;
   $("file").replaceChildren(...file.map((a, i) => ligne(a, i, ids)));
   $("classement").replaceChildren(...liste.map((a, i) => ligne(a, i, ids)));
+}
+
+// --- Réponses de tous les membres sous un titre ---
+
+let ouverte = null; // œuvre dont les réponses sont affichées
+let autres; // avis des autres membres sur elle, ou message en attendant
+async function basculer(id) {
+  ouverte = ouverte === id ? null : id;
+  autres = "Chargement…";
+  afficher();
+  document.querySelector(`[data-id="${id}"] .nom`).focus(); // l'affichage vient de recréer ce bouton
+  if (ouverte === null) return;
+  let recu;
+  try {
+    recu = lire(await base.from("avis").select("*, membres(pseudo)").eq("oeuvre", id).neq("membre", moi).order("place"));
+  } catch (e) {
+    console.error(e);
+    recu = "Réponses pas chargées. Vérifie ta connexion, puis referme et rouvre ce titre.";
+  }
+  if (ouverte !== id) return; // un autre titre a été ouvert entre-temps
+  autres = recu;
+  $("reponses")?.replaceWith(reponses(oeuvres.get(id)));
+}
+function reponses(o) {
+  const carte = (a, qui) => {
+    const lignes = [
+      ["Le plus plu", a.forts.join(", ")],
+      ["Le moins plu", a.faibles.join(", ")],
+      ["À revoir ?", a.revoir],
+      ["En est à", a.ou_en],
+      ["Commentaire", a.note],
+    ].filter(([, texte]) => texte);
+    return el("article", {},
+      el("h3", {}, qui, el("small", {}, a.place === null ? "En file d'attente" : `N° ${a.place} en ${o.type.toLowerCase()}`)),
+      lignes.length ? el("dl", {}, ...lignes.flatMap(([question, texte]) => [el("dt", {}, question), el("dd", {}, texte)])) : el("p", {}, "Pas encore de réponse."),
+    );
+  };
+  return el("section", { id: "reponses", "aria-label": `Réponses sur ${o.titre}` },
+    carte(avis.get(o.id), "Toi"),
+    ...(typeof autres === "string" ? [el("p", {}, autres)]
+      : autres.length ? autres.map((a) => carte(a, a.membres.pseudo))
+      : [el("p", {}, "Personne d'autre n'a encore ce titre dans sa liste.")]),
+  );
 }
 
 // --- Ajouter ou retirer un titre ---
@@ -316,7 +361,7 @@ async function entrer(id) {
   avis.clear();
   brouillons.clear();
   aRanger.clear();
-  edition = affiche = null;
+  edition = affiche = ouverte = null;
   $("appli").hidden = true;
   $("entree").hidden = false;
   $("bienvenue").hidden = true;
