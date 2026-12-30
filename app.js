@@ -123,6 +123,7 @@ addEventListener("popstate", ({ state }) => {
 function montrer(y, direct = false) {
   arreterExtrait();
   if (ici.ecran === FICHE) {
+    extraitDuTitre(fiche(ici.id).bande); // sans attendre : le son dépend du clic
     chargerReponses(ici.id);
     ouvrirSaison(ici.id, commence(ici.id) || !avis.has(ici.id) ? suivant(ici.id)?.[0] : null);
   }
@@ -138,7 +139,6 @@ function montrer(y, direct = false) {
     afficher();
     scrollTo(0, y);
     document.querySelector("#appli main").focus({ preventScroll: true });
-    if (ici.ecran === FICHE) extraitDuTitre(fiche(ici.id).bande);
   };
   if (direct || !document.startViewTransition || calme.matches || ici.ecran === RECHERCHER) return peindre();
   document.startViewTransition(peindre).ready.catch(() => {}); // fondu interrompu : sans gravité
@@ -287,7 +287,7 @@ function projeter({ fond, affiche, bande }, ...legende) {
   const chemin = fond ?? affiche ?? "";
   toile.bande = bande; // à jouer si la souris reste sur l'image
   if (toile.dataset.image !== chemin) {
-    if (extrait?.cadre === toile) arreterExtrait();
+    if (extrait?.cadre === toile && extrait.source !== document.body) arreterExtrait();
     toile.dataset.image = chemin;
     const neuve = photo(chemin, large.matches ? 1280 : 780);
     const anciennes = [...toile.querySelectorAll(".projection")];
@@ -415,10 +415,11 @@ $("sortir").before(el("label", {}, caseExtraits, "Extraits vidéo"), el("label",
 const boutonSon = el("button", { id: "son", onclick: () => reglerSon(!extrait?.sonore) });
 const noteExtrait = el("p", { id: "note-extrait", role: "status" });
 $("toile").append(boutonSon, noteExtrait);
-/** Le navigateur attend un geste dans la page pour laisser passer le son : le premier suffit. */
+/** Le navigateur ne laisse passer le son qu'après un geste : chaque clic relance un essai. */
 addEventListener("click", ({ target }) => {
-  if (extrait?.joue && extrait.lance && !extrait.sonore && !sonRefuse && son.oui && !boutonSon.contains(target)) monterSon(extrait);
-});
+  sonRefuse = false;
+  if (extrait?.joue && extrait.lance && !extrait.sonore && son.oui && !boutonSon.contains(target)) monterSon(extrait);
+}, true);
 function reglerSon(oui) {
   son.oui = caseSon.checked = oui;
   if (extrait?.lance) oui ? monterSon(extrait) : couperSon(extrait);
@@ -439,14 +440,14 @@ const lecteurs = new Set(); // { cadre, boite, video, pret, cle : vidéo chargé
 const envoyer = (l, message) => l.video.contentWindow?.postMessage(JSON.stringify({ ...message, id: 1, channel: "widget" }), YOUTUBE);
 const ordonner = (l, func, ...args) => l.pret && envoyer(l, { event: "command", func, args });
 const garde = (cadre) => cadre === $("toile") || cadre === $("ecran-apercu");
-function preparerLecteur(cadre, cle) {
+function preparerLecteur(cadre, cle, lancer = true) {
   if (cadre.lecteur) {
     lancerVideo(cadre.lecteur, cle);
     return cadre.lecteur;
   }
   const video = el("iframe", { title: "Extrait", tabIndex: -1, allow: "autoplay; encrypted-media", referrerPolicy: "strict-origin-when-cross-origin",
-    src: `${YOUTUBE}/embed/${encodeURIComponent(cle)}?${new URLSearchParams({ autoplay: 1, mute: 1, controls: 0, start: DEBUT_EXTRAIT, playsinline: 1, rel: 0, disablekb: 1, fs: 0, iv_load_policy: 3, enablejsapi: 1, origin: location.origin })}` });
-  const l = (cadre.lecteur = { cadre, video, boite: el("div", { className: "extrait", inert: true, "aria-hidden": "true" }, video), pret: false, cle, voulue: cle }); // le premier titre démarre tout seul
+    src: `${YOUTUBE}/embed/${encodeURIComponent(cle)}?${new URLSearchParams({ autoplay: +lancer, mute: 1, controls: 0, start: DEBUT_EXTRAIT, playsinline: 1, rel: 0, disablekb: 1, fs: 0, iv_load_policy: 3, enablejsapi: 1, origin: location.origin })}` });
+  const l = (cadre.lecteur = { cadre, video, boite: el("div", { className: "extrait", inert: true, "aria-hidden": "true" }, video), pret: false, cle, voulue: lancer && cle }); // le premier titre démarre tout seul
   lecteurs.add(l);
   cadre.append(l.boite);
   // Il ne parle qu'à qui s'est présenté, et il n'écoute pas tout de suite.
@@ -499,7 +500,7 @@ function attendreExtrait(source, cadre, trouver, preparer) {
     return;
   }
   const e = (extrait = { source, cadre, minuteries: [] });
-  e.minuteries.push(setTimeout(async () => {
+  const partir = async () => {
     preparer?.();
     const cle = await trouver();
     if (extrait !== e) return;
@@ -507,13 +508,25 @@ function attendreExtrait(source, cadre, trouver, preparer) {
     e.cle = cle;
     e.neuve = !cadre.lecteur;
     e.lecteur = preparerLecteur(cadre, cle);
+    if (source === document.body && e.lecteur.pret && son.oui && !sonRefuse) { // on vient de toucher le titre : le son passe s'il est demandé tout de suite
+      ordonner(e.lecteur, "unMute");
+      ordonner(e.lecteur, "setVolume", 60);
+      noterSon(e, true);
+      e.minuteries.push(setTimeout(() => {
+        if (e.joue) return;
+        couperSon(e); // refusé, ou très lent : repartir sans, le son reviendra au démarrage s'il est permis
+        ordonner(e.lecteur, "playVideo");
+      }, 2000));
+    }
     if (cadre === $("toile")) noteExtrait.textContent = "L'extrait arrive…";
     e.minuteries.push(setTimeout(montrerExtrait, SECOURS, e), setTimeout(() => {
       if (e.joue) return;
       noter(e, `L'extrait n'a pas démarré (code ${e.etat ?? "aucun"})`);
       jeterLecteur(e.lecteur); // le prochain repartira de zéro
     }, PATIENCE));
-  }, REPOS_SOURIS));
+  };
+  if (source === document.body) partir();
+  else e.minuteries.push(setTimeout(partir, REPOS_SOURIS));
 }
 function noter(e, texte) {
   arreterExtrait();
@@ -537,7 +550,7 @@ addEventListener("message", ({ origin, source, data }) => {
   const etat = m.event === "onStateChange" ? m.info : m.info?.playerState;
   if (m.event === "onError") return noter(e, "YouTube bloque l'extrait de ce titre");
   if (etat === 0) return finirExtrait(e);
-  if (etat === 2 && e.sonore) { // le navigateur refuse le son tant qu'on n'a pas cliqué dans la page
+  if (etat === 2 && e.sonore && e.joue) { // le navigateur refuse le son tant qu'on n'a pas cliqué dans la page
     sonRefuse = true;
     couperSon(e);
     ordonner(l, "playVideo");
@@ -551,7 +564,7 @@ addEventListener("message", ({ origin, source, data }) => {
     l.boite.classList.remove("incertain");
     decadrer(l);
     e.minuteries.push(setTimeout(() => l.boite.classList.remove("decadre"), COMMANDES), setTimeout(montrerExtrait, MASQUE, e), setTimeout(finirExtrait, DUREE_EXTRAIT, e));
-    if (e.lance && son.oui && !sonRefuse) monterSon(e);
+    if (e.lance && !e.sonore && son.oui && !sonRefuse) monterSon(e);
   }
 });
 /** Le centre de la vidéo passe juste hors du cadre, à gauche. Zoome si elle n'est pas assez large pour ça. */
@@ -570,12 +583,11 @@ function montrerExtrait(e) {
   e.lecteur.boite.classList.add("lance");
   if (!e.joue && !souris.matches) e.lecteur.boite.inert = false; // téléphone qui refuse de démarrer seul (économie d'énergie) : un doigt sur la vidéo suffit
   if (e.cadre === $("toile")) e.cadre.classList.add("joue");
-  noterSon(e, false);
-  if (e.joue && son.oui && !sonRefuse) monterSon(e);
+  noterSon(e, !!e.sonore);
+  if (e.joue && !e.sonore && son.oui && !sonRefuse) monterSon(e);
 }
 /** Le son monte en une seconde, sans surprise. */
 function monterSon(e) {
-  if (navigator.userActivation?.hasBeenActive === false) return;
   ordonner(e.lecteur, "setVolume", 0);
   ordonner(e.lecteur, "unMute");
   noterSon(e, true);
@@ -1852,6 +1864,10 @@ async function ouvrir() {
   $("toile").querySelector(".nette")?.animate([{ scale: 1.2 }, { scale: 1 }], { duration: calme.matches ? 0 : 2800, easing: "cubic-bezier(.2,.7,.2,1)" });
   await lever(1, "#appli h1", "#toile .legende > *, #onglets, #chercher, #attente, #vide, #classement .oeuvre:nth-child(-n+9), #vues button");
   chargerPlateformes();
+  setTimeout(() => { // un lecteur prêt d'avance démarre plus vite, et avec le son
+    const cle = [...avis.keys()].map((id) => fiche(id).bande).find(Boolean);
+    if (moi && extraits.oui && cle && !$("toile").lecteur) preparerLecteur($("toile"), cle, false);
+  }, 1500);
 }
 /** Ouvre le rideau, puis les éléments `suite` montent l'un après l'autre. */
 async function lever(cible, titre, suite, couleur = document.body.style.getPropertyValue("--lum")) {
