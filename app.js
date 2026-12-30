@@ -395,6 +395,12 @@ document.body.append(el("dialog", { id: "bande", "aria-label": "Bande-annonce", 
 const souris = matchMedia("(hover:hover) and (pointer:fine)"); // pas au doigt : rien à survoler
 const YOUTUBE = "https://www.youtube-nocookie.com";
 const [ATTENTE_EXTRAIT, DUREE_EXTRAIT, DEBUT_EXTRAIT] = [900, 25000, 10]; // ms, ms, secondes sautées : les logos des studios
+// Choix gardé sur cet appareil. Sans choix : éteint si l'ordinateur demande moins d'animations ou de données.
+const EXTRAITS = "seenly-extraits";
+const extraitsVoulus = () => (localStorage.getItem(EXTRAITS) ?? (calme.matches || navigator.connection?.saveData ? "non" : "oui")) === "oui";
+$("extraits").parentElement.hidden = !souris.matches;
+$("extraits").checked = extraitsVoulus();
+$("extraits").onchange = (e) => localStorage.setItem(EXTRAITS, e.target.checked ? "oui" : "non");
 let extrait = null; // { source : élément survolé, cadre : où joue la vidéo, minuteries, boite }
 function arreterExtrait() {
   if (!extrait) return;
@@ -405,7 +411,7 @@ function arreterExtrait() {
 }
 /** `trouver` : renvoie la clé YouTube, tout de suite ou plus tard. `preparer` : appelé quand la souris est restée assez longtemps. */
 function attendreExtrait(source, cadre, trouver, preparer) {
-  if (!souris.matches || calme.matches || navigator.connection?.saveData) return;
+  if (!souris.matches || !extraitsVoulus()) return;
   arreterExtrait();
   const e = (extrait = { source, cadre, minuteries: [] });
   e.minuteries.push(setTimeout(async () => {
@@ -422,27 +428,37 @@ function jouerExtrait(e, cle) {
   e.cadre.append(e.boite);
   // Le lecteur ne parle qu'à qui s'est présenté, et il n'écoute pas tout de suite.
   const saluer = () => {
-    if (extrait !== e || e.repond) return;
-    video.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: 1, channel: "widget" }), YOUTUBE);
+    if (extrait !== e || e.pret) return;
+    direAuLecteur(e, { event: "listening" });
     e.minuteries.push(setTimeout(saluer, 250));
   };
   video.onload = saluer;
 }
+const direAuLecteur = (e, message) => e.video.contentWindow?.postMessage(JSON.stringify({ ...message, id: 1, channel: "widget" }), YOUTUBE);
 /** L'image reste tant que la vidéo n'a pas vraiment démarré, et revient à la fin ou en cas d'erreur. */
 addEventListener("message", ({ origin, source, data }) => {
   const e = extrait;
   if (origin !== YOUTUBE || !e?.video || source !== e.video.contentWindow) return;
   let m;
   try { m = JSON.parse(data); } catch { return; }
-  e.repond = true;
+  if (!e.pret && ["initialDelivery", "onReady", "alreadyInitialized"].includes(m.event)) {
+    e.pret = true;
+    direAuLecteur(e, { event: "command", func: "addEventListener", args: ["onStateChange"] });
+    direAuLecteur(e, { event: "command", func: "mute", args: [] });
+    direAuLecteur(e, { event: "command", func: "playVideo", args: [] });
+    e.minuteries.push(setTimeout(montrerExtrait, 3000, e)); // le signal de départ n'est pas venu : montrer quand même
+  }
   const etat = m.event === "onStateChange" ? m.info : m.info?.playerState;
   if (m.event === "onError" || etat === 0) finirExtrait(e);
-  else if (etat === 1 && !e.lance) {
-    e.lance = true;
-    e.minuteries.push(setTimeout(() => e.boite.classList.add("lance"), 500), setTimeout(finirExtrait, DUREE_EXTRAIT, e));
-  }
+  else if (etat === 1 || m.info?.currentTime > DEBUT_EXTRAIT + 0.2) montrerExtrait(e, 500);
 });
+function montrerExtrait(e, delai = 0) {
+  if (e.lance) return;
+  e.lance = true;
+  e.minuteries.push(setTimeout(() => e.boite.classList.add("lance"), delai), setTimeout(finirExtrait, DUREE_EXTRAIT, e));
+}
 function finirExtrait(e) {
+  e.lance = true; // ne plus la montrer
   e.boite.classList.remove("lance");
   e.minuteries.push(setTimeout(() => e.boite.remove(), 700));
 }
@@ -474,7 +490,7 @@ function survolerAffiche(affiche, titre, trouver) {
       const garder = (x, taille, total) => Math.max(12, Math.min(x, total - taille - 12));
       carte.style.left = `${garder(place.left + place.width / 2 - carte.offsetWidth / 2, carte.offsetWidth, innerWidth)}px`;
       carte.style.top = `${garder(place.top + place.height / 2 - carte.offsetHeight / 2, carte.offsetHeight, innerHeight)}px`;
-      carte.animate([{ opacity: 0, scale: 0.8 }, { opacity: 1, scale: 1 }], { duration: 220, easing: "cubic-bezier(.2,.8,.2,1)" });
+      carte.animate([{ opacity: 0, scale: 0.8 }, { opacity: 1, scale: 1 }], { duration: calme.matches ? 0 : 220, easing: "cubic-bezier(.2,.8,.2,1)" });
     });
   });
   affiche.addEventListener("mouseleave", () => extrait?.source === affiche && arreterExtrait());
