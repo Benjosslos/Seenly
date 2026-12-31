@@ -2211,6 +2211,21 @@ async function ouvrir() {
     if (moi && extraits.oui && cle && !$("toile").lecteur) preparerLecteur($("toile"), cle, false);
   }, 1500);
 }
+/** Une appli installée reste ouverte des jours en arrière-plan : au retour dessus, elle se recharge s'il y a une nouvelle version. */
+const versionDe = (page) => /app\.js\?v=(\d+)/.exec(page)?.[1];
+async function mettreAJour() {
+  if (document.hidden) return;
+  try {
+    const nouvelle = versionDe(await (await fetch(location.pathname, { cache: "reload" })).text());
+    if (!nouvelle || nouvelle === versionDe(document.documentElement.outerHTML) || sessionStorage.getItem("seenly-version") === nouvelle) return;
+    await travaux;
+    if (document.querySelector("dialog[open]") || ici.ecran === AVIS || document.activeElement?.matches("input, textarea, select") || cochesEnCours || envoiEnCours || aRanger.size) return; // rien ne doit se perdre : au prochain retour
+    sessionStorage.setItem("seenly-version", nouvelle); // un seul essai par version : jamais en boucle
+    location.reload();
+  } catch {} // hors ligne : au prochain retour
+}
+document.addEventListener("visibilitychange", mettreAJour);
+mettreAJour();
 /** Ouvre le rideau, puis les éléments `suite` montent l'un après l'autre. */
 async function lever(cible, titre, suite, couleur = document.body.style.getPropertyValue("--lum")) {
   await rideau.pret();
