@@ -1,12 +1,13 @@
--- Prénom et nom des membres. À coller une seule fois dans Supabase → SQL Editor, après amis.sql.
+-- Prénom, nom et photo des membres. À coller une seule fois dans Supabase → SQL Editor, après amis.sql.
 -- À part de « membres », que tout le monde lit : un nom n'est lu que par soi, ses amis, et la personne à qui on envoie une demande.
 create table public.identites (
   membre uuid primary key default auth.uid() references public.membres on delete cascade,
   prenom text not null check (char_length(trim(prenom)) between 1 and 40),
-  nom text not null check (char_length(trim(nom)) between 1 and 40)
+  nom text not null check (char_length(trim(nom)) between 1 and 40),
+  photo text check (length(photo) <= 60000 and photo ~ '^data:image/jpeg;base64,[A-Za-z0-9+/]+=*$') -- petite image carrée, facultative
 );
 revoke all on public.identites from anon, authenticated;
-grant select, insert (prenom, nom), update (prenom, nom) on public.identites to authenticated;
+grant select, insert (prenom, nom), update (prenom, nom, photo) on public.identites to authenticated;
 alter table public.identites enable row level security;
 create policy "lire" on public.identites for select to authenticated using (
   membre = (select auth.uid())

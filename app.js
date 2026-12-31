@@ -1357,6 +1357,51 @@ const recues = () => tous.filter((m) => liens.some((l) => l.membre === m.id && !
 const envoyees = () => tous.filter((m) => liens.some((l) => l.ami === m.id && !l.acceptee));
 const identites = new Map(); // id → prénom et nom, pour ceux que la base me laisse lire
 const nomDe = (id) => (identites.has(id) ? `${identites.get(id).prenom} ${identites.get(id).nom}` : "");
+/** La photo d'un membre, ou l'initiale de son pseudo. */
+const avatar = (id, pseudo) => el("span", { className: "avatar", ariaHidden: "true" }, identites.get(id)?.photo ? el("img", { src: identites.get(id).photo, alt: "" }) : pseudo?.[0]?.toUpperCase() ?? "");
+const poserMonAvatar = () => $("compte").firstElementChild.replaceChildren(avatar(moi, $("qui").textContent));
+/** Carré pris au milieu de l'image, assez petit pour tenir dans la base. */
+async function reduirePhoto(fichier) {
+  const image = new Image(), adresse = URL.createObjectURL(fichier);
+  try {
+    image.src = adresse;
+    await image.decode();
+  } finally {
+    URL.revokeObjectURL(adresse);
+  }
+  const cote = Math.min(image.naturalWidth, image.naturalHeight), toile = el("canvas", { width: 320, height: 320 }), c = toile.getContext("2d");
+  c.fillStyle = "#fff"; // une image transparente deviendrait noire
+  c.fillRect(0, 0, 320, 320);
+  c.drawImage(image, (image.naturalWidth - cote) / 2, (image.naturalHeight - cote) / 2, cote, cote, 0, 0, 320, 320);
+  for (const qualite of [0.85, 0.7, 0.5]) {
+    const texte = toile.toDataURL("image/jpeg", qualite);
+    if (texte.length <= 60000) return texte;
+  }
+  throw new Error("photo trop lourde");
+}
+async function garderPhoto(photo) {
+  lire(await base.from("identites").update({ photo }).eq("membre", moi));
+  identites.get(moi).photo = photo;
+  poserMonAvatar();
+  if (ici.ecran === PROFIL) projeterProfil();
+}
+const choixPhoto = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp", onchange: async () => {
+  const [fichier] = choixPhoto.files;
+  choixPhoto.value = ""; // pour pouvoir reprendre la même
+  if (!fichier) return;
+  dire("Envoi de ta photo…");
+  let photo;
+  try {
+    photo = await reduirePhoto(fichier);
+  } catch (e) {
+    console.error(e);
+    return dire("Cette image ne s'ouvre pas. Essaie avec une photo JPEG ou PNG.");
+  }
+  tenter(() => garderPhoto(photo));
+} });
+const monPortrait = () => el("div", { className: "portrait" }, avatar(moi, $("qui").textContent),
+  el("button", { onclick: () => (identites.has(moi) ? choixPhoto : $("mes-infos")).click() }, identites.get(moi)?.photo ? "Changer ma photo" : "Ajouter une photo"),
+  ...(identites.get(moi)?.photo ? [el("button", { className: "lien", onclick: () => tenter(() => garderPhoto(null)) }, "Retirer")] : []));
 const idsAmis = () => membres.map((m) => m.id);
 async function lireMembres() {
   const pour = moi;
@@ -1364,7 +1409,10 @@ async function lireMembres() {
   if (pour !== moi) return;
   tous = recus;
   liens = lignes;
-  for (const n of noms.data ?? []) identites.set(n.membre, n);
+  if (noms.data) {
+    identites.clear(); // ne rien garder d'un ami retiré
+    for (const n of noms.data) identites.set(n.membre, n);
+  }
   membres = recus.filter((m) => liens.some((l) => l.acceptee && [l.membre, l.ami].includes(m.id)));
 }
 const invites = new Set(); // membres assis à côté de moi
@@ -1387,7 +1435,7 @@ function boutonInviter() {
   return [el("button", { className: "inviter", onclick: envoyerLien }, "Inviter un ami")];
 }
 /** Une personne, son état et ses boutons : [nom, action, principal]. */
-const personne = (m, etat, ...boutons) => el("li", {}, el("span", { className: "nom" }, idsAmis().includes(m.id) || recues().includes(m) ? el("button", { className: "lien", "aria-label": `Voir le profil de ${m.pseudo}`, onclick: () => ouvrirAmi(m.id) }, m.pseudo) : el("strong", {}, m.pseudo), el("small", {}, etat)),
+const personne = (m, etat, ...boutons) => el("li", {}, avatar(m.id, m.pseudo), el("span", { className: "nom" }, idsAmis().includes(m.id) || recues().includes(m) ? el("button", { className: "lien", "aria-label": `Voir le profil de ${m.pseudo}`, onclick: () => ouvrirAmi(m.id) }, m.pseudo) : el("strong", {}, m.pseudo), el("small", {}, etat)),
   el("span", { className: "choix" }, ...boutons.map(([nom, action, fort]) => el("button", { className: fort ? "fort" : "", "aria-label": `${nom} : ${m.pseudo}`, onclick: (e) => { e.currentTarget.disabled = true; tenter(action).then(afficher); } }, nom))));
 const reponsesDemande = (m) => [["Accepter", () => accepterAmi(m), true], ["Refuser", () => oterLien(m, `Demande de ${m.pseudo} refusée.`)]];
 const demandeRecue = (m) => personne(m, `${nomDe(m.id) ? `${nomDe(m.id)} te` : "Te"} demande en ami`, ...reponsesDemande(m));
@@ -1619,7 +1667,7 @@ function ouvrirAmi(id) {
 function vueAmis() {
   const carte = (m) => {
     const siens = TYPES.map((t) => premiers?.find((a) => a.membre === m.id && oeuvres.get(a.oeuvre)?.type === t)).filter(Boolean).map((a) => oeuvres.get(a.oeuvre));
-    return el("li", {}, el("button", { onclick: () => ouvrirAmi(m.id) },
+    return el("li", {}, el("button", { onclick: () => ouvrirAmi(m.id) }, avatar(m.id, m.pseudo),
       el("strong", {}, m.pseudo),
       el("small", {}, siens.length ? "Voir son profil" : premiers ? "Aucun titre classé pour l'instant" : ""),
       el("span", { className: "numeros" }, ...siens.map((o) => survolerAffiche(el("span", {}, photo(fiche(o.id).affiche, 185), el("small", {}, o.titre)), o.titre, () => fiche(o.id))))));
@@ -1842,7 +1890,7 @@ function projeterAmi() {
   const siens = dossiers.get(ici.ami)?.avis ?? [];
   const places = siens.filter((a) => a.place), communs = places.filter((a) => avis.get(a.oeuvre)?.place).length;
   const premier = places.find((a) => a.place === 1 && oeuvres.get(a.oeuvre)?.type === choixAmi.type) ?? places[0];
-  projeter(premier ? fiche(premier.oeuvre) : {}, el("h2", {}, nomAmi()), ...(nomDe(ici.ami) ? [el("p", { className: "identite" }, nomDe(ici.ami))] : []),
+  projeter(premier ? fiche(premier.oeuvre) : {}, avatar(ici.ami, nomAmi()), el("h2", {}, nomAmi()), ...(nomDe(ici.ami) ? [el("p", { className: "identite" }, nomDe(ici.ami))] : []),
     el("p", {}, places.length ? `${places.length} titre${places.length > 1 ? "s" : ""} classé${places.length > 1 ? "s" : ""}, dont ${communs} en commun avec toi` : ""));
 }
 function vueAmi() {
@@ -1967,7 +2015,7 @@ function statistiques() {
 }
 const mesPremiers = () => TYPES.map((t) => oeuvres.get(classes(t)[0]?.oeuvre)).filter(Boolean);
 function projeterProfil() {
-  projeter(mesPremiers()[0] ? fiche(mesPremiers()[0].id) : {}, el("h2", {}, $("qui").textContent), ...(nomDe(moi) ? [el("p", { className: "identite" }, nomDe(moi))] : []), el("p", {}, avis.size ? `${pluriel(avis.size, "titre")} vu${avis.size > 1 ? "s" : ""}` : ""));
+  projeter(mesPremiers()[0] ? fiche(mesPremiers()[0].id) : {}, monPortrait(), el("h2", {}, $("qui").textContent), ...(nomDe(moi) ? [el("p", { className: "identite" }, nomDe(moi))] : []), el("p", {}, avis.size ? `${pluriel(avis.size, "titre")} vu${avis.size > 1 ? "s" : ""}` : ""));
 }
 function vueProfil() {
   if (!avis.size) return [el("p", {}, "Tes chiffres s'afficheront ici dès que tu auras ajouté des titres."), el("div", { className: "choix" }, el("button", { className: "fort", onclick: ouvrirRecherche }, "Ajouter un titre"))];
@@ -2670,7 +2718,7 @@ $("mes-infos").onclick = () => {
       try {
         const valeurs = { prenom: cp.value.trim(), nom: cn.value.trim() };
         lire(await (identites.has(moi) ? base.from("identites").update(valeurs).eq("membre", moi) : base.from("identites").insert(valeurs)));
-        identites.set(moi, { membre: moi, ...valeurs });
+        identites.set(moi, { ...identites.get(moi), membre: moi, ...valeurs });
         const refus = cm.value && await changerPasse(cm.value);
         if (refus) return void (etat.textContent = refus);
         fenetre.close();
@@ -2807,7 +2855,7 @@ async function entrer(id) {
     choisirPasse = false; // le formulaire d'inscription demande déjà un mot de passe
     if (membre && (identite.data || identite.error)) { // une panne ici ne ferme pas l'appli
       $("qui").textContent = membre.pseudo;
-      $("compte").firstElementChild.textContent = membre.pseudo[0].toUpperCase();
+      poserMonAvatar();
       return await ouvrir();
     }
     info("");
