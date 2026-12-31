@@ -477,7 +477,7 @@ addEventListener("keydown", (e) => {
 const plateformes = new Map(); // id de l'œuvre → ligne de la table plateformes
 const JOUR = 24 * 3600 * 1000;
 const SEMAINE = 7 * JOUR;
-const VERSION = 4; // des fiches, la même que dans plateformes.js
+const VERSION = 5; // des fiches, la même que dans plateformes.js
 async function lirePlateformes() {
   try {
     for (const p of lire(await base.from("plateformes").select())) plateformes.set(p.oeuvre, p);
@@ -495,6 +495,14 @@ async function chargerPlateformes() {
     for (let i = 0; i < aChercher.length; i += 15) {
       for (const p of lire(await base.functions.invoke("plateformes", { body: { oeuvres: aChercher.slice(i, i + 15), numeros: Object.fromEntries(aChercher.slice(i, i + 15).filter((id) => numeros.has(id)).map((id) => [id, numeros.get(id)])) } }))) plateformes.set(p.oeuvre, p);
       poserPlateformes();
+    }
+    const deplaces = aChercher.some((id) => { const t = plateformes.get(id)?.fiche?.type; return t && oeuvres.has(id) && t !== oeuvres.get(id).type; });
+    if (deplaces && moi) { // la base vient de les changer de catégorie (categories.sql)
+      await charger();
+      conseils.clear();
+      epuisees.clear();
+      trios.clear();
+      if (!ici.ecran && [CLASSEMENT, VERSUS].includes(ici.vue)) afficher();
     }
   } catch (e) {
     console.error(e);

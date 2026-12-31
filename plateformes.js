@@ -3,10 +3,10 @@
 // - ou-regarder.mjs, qui remplit les fiches du vault avec les mêmes recherches.
 
 const env = (nom) => (globalThis.Deno ? Deno.env.get(nom) : process.env[nom]);
-const GENRES = { Films: ["movie"], Séries: ["tv"], Animés: ["tv", "movie"], "Dessins animés": ["movie", "tv"] };
+const GENRES = { Films: ["movie"], Séries: ["tv"], Animés: ["tv", "movie"], "Dessins animés": ["movie"] };
 const JOUR = 24 * 3600 * 1000;
 const SEMAINE = 7 * JOUR;
-const VERSION = 4; // à augmenter quand decrire() change : les fiches déjà en base sont refaites. Même numéro dans app.js.
+const VERSION = 5; // à augmenter quand decrire() change : les fiches déjà en base sont refaites. Même numéro dans app.js.
 const VARIANTE = / ((standard )?with ads|amazon channel|apple tv channel)$/i;
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
 const nomCourt = (nom) => nom.trim().replace(/^(Animation|Anime) Digital Network/, "ADN").replace(/^Paramount Plus/, "Paramount+");
@@ -95,7 +95,8 @@ export function decrire(f) {
   const longueur = f.runtime || f.number_of_seasons || 0;
   const sortie = sortieDe(f);
   return {
-    v: VERSION, titre: f.title ?? f.name, annee: (f.release_date ?? f.first_air_date ?? "").slice(0, 4), affiche: f.poster_path, fond: f.backdrop_path, resume: f.overview,
+    v: VERSION, type: typeDe({ media_type: f.seasons ? "tv" : "movie", genre_ids: f.genres.map((g) => g.id), original_language: f.original_language, id: f.id }, f.production_companies?.some((c) => c.id === GHIBLI)),
+    titre: f.title ?? f.name, annee: (f.release_date ?? f.first_air_date ?? "").slice(0, 4), affiche: f.poster_path, fond: f.backdrop_path, resume: f.overview,
     genres: nomsGenres(f).slice(0, 3), auteur: auteur?.name ?? "", longueur,
     duree: !longueur ? "" : f.runtime ? `${Math.floor(longueur / 60)} h ${String(longueur % 60).padStart(2, "0")}` : `${longueur} saison${longueur > 1 ? "s" : ""}`,
     personnes: [
@@ -162,10 +163,11 @@ async function lireSaison(cle) {
 /** Films et séries dont le nom ressemble à `texte`, chacun rangé dans sa catégorie. Ceux qui ont une affiche d'abord. */
 async function rechercher(texte) {
   const { results } = await tmdb("search/multi", { query: texte });
+  if (results.some((r) => r.media_type === "movie" && r.original_language === "ja")) await lireGhibli();
   return results
     .filter((r) => r.media_type === "movie" || r.media_type === "tv")
     .map((r) => ({
-      tmdb: `${r.media_type}/${r.id}`, type: Object.keys(MEME_TYPE).find((t) => MEME_TYPE[t]({ genre_ids: [], ...r })), titre: r.title ?? r.name,
+      tmdb: `${r.media_type}/${r.id}`, type: typeDe(r), titre: r.title ?? r.name,
       annee: (r.release_date ?? r.first_air_date ?? "").slice(0, 4), affiche: r.poster_path ?? null, fond: r.backdrop_path ?? null, resume: r.overview ?? "",
     }))
     .sort((a, b) => !a.affiche - !b.affiche);
@@ -183,13 +185,26 @@ async function ficheSeule(cle) {
 
 const SUITES = new Set(Object.values(HORS_SAGA).flat().map((id) => `movie/${id}`)); // TMDB ne les relie pas à leur saga
 const ANIMATION = 16;
-const estAnime = (r) => r.genre_ids.includes(ANIMATION);
-const MEME_TYPE = {
-  Films: (r) => r.media_type === "movie" && !estAnime(r),
-  Séries: (r) => r.media_type === "tv" && !estAnime(r),
-  Animés: (r) => estAnime(r) && r.original_language === "ja",
-  "Dessins animés": (r) => estAnime(r) && r.original_language !== "ja",
-};
+const GHIBLI = 10342; // le studio, chez TMDB
+const ghibli = new Set([81]); // numéros de ses films. 81 : Nausicaä, d'avant le studio
+let ghibliLu;
+/** TMDB ne dit pas le studio dans ses listes : lire une fois celle de Ghibli. Sans elle, ses films restent dans Animés. */
+const lireGhibli = () => (ghibliLu ??= Promise.all([1, 2, 3].map(async (page) => {
+  for (const r of (await tmdb("discover/movie", { with_companies: GHIBLI, page })).results) ghibli.add(r.id);
+})).catch((e) => {
+  console.error(e.message);
+  ghibliLu = null;
+}));
+/**
+ * Catégorie d'un titre. Animés : séries d'animé et leurs films. « Dessins animés », affiché « Animation » : films seulement, Ghibli compris.
+ * Une série d'animation d'ailleurs, comme Les Simpson, est une série. Même règle pour les fiches : categories.sql déplace les titres mal rangés.
+ */
+function typeDe({ media_type, genre_ids = [], original_language, id }, deGhibli = ghibli.has(id)) {
+  const serie = media_type === "tv";
+  if (!genre_ids.includes(ANIMATION)) return serie ? "Séries" : "Films";
+  if (serie) return ["ja", "zh", "cn", "ko"].includes(original_language) ? "Animés" : "Séries";
+  return original_language === "ja" && !deGhibli && !ghibli.has(id) ? "Animés" : "Dessins animés";
+}
 const mots = (s) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const nomSeul = (titre) => titre.replace(/ *\(.*\)/, "");
 
@@ -282,6 +297,7 @@ export async function conseiller(type, avis, sauf = []) {
   };
   const places = avis.filter((a) => a.oeuvres.type === type && a.place && a.revoir !== ABANDON && cle(a)).sort((a, b) => a.place - b.place);
   if (!places.length) return [];
+  if (type.includes("nimés")) await lireGhibli();
   const membres = [...new Set(places.map((a) => a.membre))];
   const groupe = membres[0] !== undefined;
   const aimes = new Map(); // préférés de chacun, une seule fois quand ils sont communs
@@ -326,7 +342,7 @@ export async function conseiller(type, avis, sauf = []) {
     }),
   )).flat();
 
-  const notes = noter(sources, populaires, (r) => !MEME_TYPE[type](r) || dejaVu(r), rejets);
+  const notes = noter(sources, populaires, (r) => typeDe(r) !== type || dejaVu(r), rejets);
   const choisis = groupe ? partager(notes, 14) : notes.slice(0, 28);
   const fiches = await Promise.all(
     choisis.map(async (c) => {
@@ -451,14 +467,15 @@ const connus = new Map(); // « type/rayon/page » → titres, les mêmes pour t
 async function populaires(type, page, rayon = "") {
   const cle = `${type}/${rayon}/${page}`;
   if (connus.get(cle)?.quand > Date.now() - JOUR) return connus.get(cle).titres;
-  const filtre = type.includes("nimés") ? { with_genres: ANIMATION, ...(type === "Animés" && { with_original_language: "ja" }) } : { without_genres: ANIMATION };
+  if (type.includes("nimés")) await lireGhibli();
+  const filtre = type.includes("nimés") ? { with_genres: ANIMATION, ...(type === "Animés" && { with_original_language: "ja" }) } : type === "Films" ? { without_genres: ANIMATION } : {}; // une série peut être animée
   const ranger = (media_type) => {
     const genre = RAYONS[rayon]?.[media_type === "tv" ? 1 : 0];
     return { ...filtre, ...(genre && { with_genres: [filtre.with_genres, genre].filter(Boolean).join() }), // virgule : les deux à la fois
       ...(rayon === "Récents" && { [media_type === "tv" ? "first_air_date.gte" : "primary_release_date.gte"]: new Date(Date.now() - 730 * JOUR).toISOString().slice(0, 10) }) };
   };
   const recus = (await Promise.all(GENRES[type].filter((m) => !rayon || rayon === "Récents" || RAYONS[rayon][m === "tv" ? 1 : 0]).map(async (media_type) => (await tmdb(`discover/${media_type}`, { sort_by: "vote_count.desc", page, ...ranger(media_type) })).results.map((r) => ({ ...r, media_type })))))
-    .flat().filter((r) => r.poster_path && MEME_TYPE[type](r) && !SUITES.has(`movie/${r.id}`));
+    .flat().filter((r) => r.poster_path && typeDe(r) === type && !SUITES.has(`movie/${r.id}`));
   const poids = (r) => r.vote_count * (r.media_type === "tv" ? 4 : 1); // une série reçoit moins de votes qu'un film
   const sagas = new Map(); // une saga : une seule affiche
   const titres = await Promise.all(recus.sort((a, b) => poids(b) - poids(a)).map(async (r) => {

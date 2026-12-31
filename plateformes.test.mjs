@@ -258,11 +258,21 @@ test("recherche : rangée par catégorie, sans les personnes, membres seulement"
   };
   const appels = reseau(t, reponses);
   const trouves = await (await demander({ recherche: " dune " })).json();
-  assert.deepEqual(trouves.map((x) => [x.tmdb, x.type, x.annee]), [["movie/1", "Films", "2021"], ["tv/3", "Animés", ""], ["tv/4", "Dessins animés", ""], ["tv/5", "Séries", ""], ["movie/9", "Films", ""]]);
+  assert.deepEqual(trouves.map((x) => [x.tmdb, x.type, x.annee]), [["movie/1", "Films", "2021"], ["tv/3", "Animés", ""], ["tv/4", "Séries", ""], ["tv/5", "Séries", ""], ["movie/9", "Films", ""]]);
   assert.match(appels[1].url, /query=dune$/);
   reponses["https://base/rest/v1/membres"] = new Response("", { status: 401 });
   assert.equal((await demander({ recherche: "dune" })).status, 401);
   assert.equal(appels.length, 3);
+});
+
+test("catégories : animés japonais et leurs films, films d'animation et Ghibli, séries d'ailleurs", async (t) => {
+  const type = (plus) => decrire({ ...VIDE, title: "T", genres: [{ id: 16, name: "Animation" }], production_companies: [], ...plus }).type;
+  assert.deepEqual([type({ original_language: "en" }), type({ original_language: "ja" }), type({ original_language: "ja", production_companies: [{ id: 10342, name: "Studio Ghibli" }] }), type({ genres: [] })], ["Dessins animés", "Animés", "Dessins animés", "Films"]);
+  const serie = { seasons: [], episode_run_time: [], status: "Ended" };
+  assert.deepEqual([type({ ...serie, original_language: "ja" }), type({ ...serie, original_language: "en" }), type({ ...serie, genres: [] })], ["Animés", "Séries", "Séries"]);
+  const r = (id, title, original_language) => ({ id, media_type: "movie", title, genre_ids: [16], original_language, poster_path: "/a.jpg" });
+  reseau(t, { "https://base/rest/v1/membres": [], "https://api.themoviedb.org/3/discover": { results: [{ id: 901 }] }, "https://api.themoviedb.org/3/search/multi": { results: [r(901, "Totoro", "ja"), r(902, "One Piece Red", "ja"), r(903, "Coco", "en")] } });
+  assert.deepEqual((await (await demander({ recherche: "film" })).json()).map((x) => x.type), ["Dessins animés", "Animés", "Dessins animés"]);
 });
 
 test("accueil : titres connus par catégorie, une affiche par saga, gardés pour le suivant", async (t) => {
@@ -295,7 +305,7 @@ test("catalogue : un genre ou les sorties récentes, sans mélanger les rayons",
   const appels = reseau(t, { "https://base/rest/v1/membres": [{ id: "moi" }], "https://api.themoviedb.org/3/discover": { results: [r(1)] }, "https://api.themoviedb.org/3/movie/": { belongs_to_collection: null } });
   const lire = async (corps) => { appels.length = 0; const x = await (await demander(corps)).json(); return [x.length, appels.filter((a) => a.url.includes("/discover/")).map((a) => a.url)]; };
   const [, comedies] = await lire({ populaires: "Dessins animés", rayon: "Comédie" });
-  assert(comedies.length === 2 && comedies.every((u) => u.includes("with_genres=16,35")));
+  assert(comedies.at(-1).includes("discover/movie") && comedies.at(-1).includes("with_genres=16,35"));
   const [, peur] = await lire({ populaires: "Dessins animés", rayon: "Horreur" });
   assert(peur.length === 1 && peur[0].includes("discover/movie"));
   const [, recents] = await lire({ populaires: "Films", rayon: "Récents" });
