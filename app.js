@@ -238,7 +238,7 @@ function ligne(a, i, ids) {
   const li = el("li", { className: "oeuvre", onmouseenter: () => a.place !== null && large.matches && survolerLigne(li, o) },
     ...(a.place === null ? [] : [el("b", {}, i + 1)]),
     vignette(o), nom,
-    ...(a.place === null ? [choixPlace(o, ids), el("button", { "aria-label": `Retirer ${o.titre}`, onclick: () => retirer(o) }, "Retirer")] : []),
+    ...(a.place === null ? [choixPlace(o, ids), el("button", { "aria-label": `Supprimer ${o.titre}`, onclick: () => retirer(o) }, "Supprimer")] : []),
     el("span", { className: "poignee", "aria-hidden": "true" }, icone("poignee")));
   li.dataset.id = o.id;
   return li;
@@ -733,7 +733,7 @@ function vueFiche(o) {
   const actions = mien
     ? [...(mien.place ? [el("button", { className: "fort", onclick: () => modifier(o.id) }, icone("crayon"), mien.revoir || mien.note || mien.forts.length || mien.faibles.length ? "Modifier mon avis" : "Donner mon avis")] : []),
        choixPlace(o, classes(o.type).map((a) => a.oeuvre)),
-       ...(mien.place ? [] : [bouton("Retirer", async () => { await retirer(o); if (!avis.has(o.id)) history.back(); })])]
+       el("button", { className: "supprimer", onclick: () => retirer(o) }, "Supprimer")]
     : [bouton("Je l'ai vu", enregistrer(() => ajouterVu({ type: o.type, titre: o.titre, cle: cleDe(o.id) }), "Choisis maintenant sa place."), true),
        envies.get(o.id)?.refus === false
          ? bouton("Retirer de ma liste", () => tenter(async () => { await oterEnvie(o); history.back(); return `« ${o.titre} » retiré.`; }))
@@ -2428,12 +2428,48 @@ async function oterAvis(o) {
   avis.delete(o.id);
   if (!envies.has(o.id)) await quitterCatalogue(o);
 }
-const retirer = (o) =>
-  tenter(async () => {
-    await oterAvis(o);
-    afficher();
-    return `« ${o.titre} » retiré.`;
-  });
+/** Ajouté par erreur : demande confirmation, puis efface la place, l'avis et les épisodes cochés. */
+function retirer(o) {
+  const a = avis.get(o.id), fenetre = $("question"), rang = a.place;
+  const perdu = [...(rang ? ["sa place"] : []), ...(a.note || a.revoir || a.forts.length || a.faibles.length ? ["ton avis"] : []), ...(commence(o.id) ? ["tes épisodes cochés"] : [])];
+  const etat = el("p", { role: "status" });
+  const oter = async (e) => {
+    const bouton = e.currentTarget;
+    bouton.disabled = true;
+    etat.textContent = "Suppression…";
+    try {
+      await travaux; // une coche peut être en cours d'envoi
+      if (commence(o.id)) lire(await base.from("episodes").delete().eq("membre", moi).eq("oeuvre", o.id));
+      vus.delete(o.id);
+      coches++;
+      await oterAvis(o);
+    } catch (x) {
+      console.error(x);
+      etat.textContent = ECHEC;
+      return void (bouton.disabled = false);
+    }
+    brouillons.delete(o.id);
+    if (affiche === o.id) affiche = null;
+    if (aDemander === o.id) aDemander = null;
+    fenetre.close();
+    if (ici.ecran === FICHE) {
+      await new Promise((suite) => { // quitter sa fiche avant de réafficher la liste
+        addEventListener("popstate", () => setTimeout(suite), { once: true });
+        setTimeout(suite, 500);
+        history.back();
+      });
+      if (ici.ecran === FICHE && ici.id === o.id) aller({ vue: CLASSEMENT, type: o.type }); // rien derrière : ouverte par une notification
+    }
+    if (rang) ranger(o.type, classes(o.type).map((x) => x.oeuvre)); // les suivants remontent
+    else afficher();
+    dire(`« ${o.titre} » supprimé.`);
+  };
+  fenetre.onclose = () => fenetre.replaceChildren();
+  fenetre.replaceChildren(el("button", { className: "fermer", onclick: () => fenetre.close() }, "Annuler"), el("h2", { id: "question-titre" }, "Supprimer ce titre ?"),
+    el("p", {}, `« ${o.titre} » quittera ta liste${perdu.length ? `, avec ${perdu.length > 1 ? `${perdu.slice(0, -1).join(", ")} et ${perdu.at(-1)}` : perdu[0]}. C'est définitif` : ""}.`),
+    etat, el("button", { className: "fort", onclick: oter }, "Supprimer"));
+  fenetre.showModal();
+}
 
 // --- Questionnaire : une question par écran ---
 
