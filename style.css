@@ -126,6 +126,8 @@ summary{cursor:pointer}
 #entree .langue{justify-content:center;margin-top:.4rem}
 #entree .langue button{flex:none;background:none;color:var(--nuit);text-decoration:underline;text-underline-offset:.3em}#entree .langue [aria-pressed=true]{text-decoration:none;opacity:.65}
 
+.en-plus :is(img,.sans-image){width:2.6rem;aspect-ratio:2/3;object-fit:cover;border-radius:.3rem;background:#ffffff14}.en-plus span:not(.sans-image){flex:1;min-width:0}
+.preferes{grid-template-columns:repeat(auto-fill,minmax(5.6rem,7rem))}#question .preferes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}#question .preferes button{color:inherit}
 #choix-langue{display:grid;gap:.9rem;text-align:center}#choix-langue[hidden]{display:none}#choix-langue h2{margin-top:1.4rem}#choix-langue button{min-height:3.4rem;border-radius:99px;background:#fff;border:1px solid #747775;color:#1f1f1f;font-size:1.1rem}
 #entree:has(#choix-langue:not([hidden])) :is(.but-invitation,.installer,.langue){display:none}
 

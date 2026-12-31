@@ -212,6 +212,7 @@ function poserVues() {
       ...(v === AMIS && ici.vue !== AMIS && (duNeuf() || recues().length) ? [el("i", { title: recues().length ? "Demande d'ami reçue" : "Du nouveau chez tes amis" })] : []))));
 }
 function afficher() {
+  setTimeout(rangerSagas); // un film ajouté seul rejoint sa saga
   if (extrait && !extrait.source.isConnected) arreterExtrait(); // l'image survolée vient d'être refaite
   const { vue, type, ecran, id } = ici;
   const o = oeuvres.get(id);
@@ -544,6 +545,7 @@ async function chargerPlateformes() {
 }
 // Sans tout réafficher : un glisser ou une saisie peut être en cours.
 function poserPlateformes() {
+  setTimeout(rangerSagas);
   if (ici.ecran === ACCUEIL) return poserSuites();
   for (const li of document.querySelectorAll("#liste .oeuvre")) {
     const o = oeuvres.get(+li.dataset.id);
@@ -885,6 +887,7 @@ function lignesAvis(a) {
     ["Le plus plu", a.forts.join(", ")],
     ["Le moins plu", a.faibles.join(", ")],
     ["Ambiance", gouts.ambiances?.join(", ")],
+    ["Film préféré", nomPrefere(a)],
     ["En veut encore", gouts.encore?.join(", ")],
     ["À revoir ?", a.revoir],
     ["En est à", a.ou_en],
@@ -920,6 +923,7 @@ function vueFiche(o) {
   const actions = mien
     ? [...(mien.place ? [el("button", { className: "fort", onclick: () => modifier(o.id) }, icone("crayon"), mien.revoir || mien.note || mien.forts.length || mien.faibles.length ? "Modifier mon avis" : "Donner mon avis")] : []),
        choixPlace(o, classes(o.type).map((a) => a.oeuvre)),
+       ...choixSaga(o),
        el("button", { className: "supprimer", onclick: () => retirer(o) }, "Supprimer")]
     : [bouton("Je l'ai vu", enregistrer(() => ajouterVu({ type: o.type, titre: o.titre, cle: cleDe(o.id) }), "Choisis maintenant sa place."), true),
        envies.get(o.id)?.refus === false
@@ -929,7 +933,7 @@ function vueFiche(o) {
     el("div", { className: "actions" }, ...actions),
     ...presenter(f),
     ...(texteSuite(o) ? [el("p", { className: "petit" }, texteSuite(o))] : []),
-    ...vueEpisodes(o), ...detailOu(o), ...vuePersonnes(f), reponses(o),
+    ...vuePrefere(o), ...vueEpisodes(o), ...vueFilmsEnPlus(o), ...detailOu(o), ...vuePersonnes(f), reponses(o),
   ];
 }
 
@@ -991,7 +995,7 @@ function passer(c, oui) {
 }
 /** Tout ce à quoi j'ai répondu, sous tous ses noms : vu, « Pourquoi pas », « Pas intéressé ». */
 function repondues() {
-  const cles = new Set();
+  const cles = new Set([...avis.values()].flatMap((a) => a.gouts?.films ?? []).map((x) => `movie/${x.id}`)); // rangés dans une saga
   for (const id of [...avis.keys(), ...envies.keys()]) {
     const cle = cleDe(id);
     if (!rendues.has(cle)) for (const x of clesDe({ cle, oeuvre: id, saga: fiche(id).saga })) cles.add(x);
@@ -2351,7 +2355,7 @@ function poserResultats() {
     ...(texte.length > 1 && etat !== "Recherche…" ? [vueManuel(texte)] : []));
 }
 /** Film déjà coché dans une saga de ma liste. */
-const dansSaga = (cle) => [...avis.keys()].some((id) => fiche(id).films?.some((x, i) => `movie/${x.id}` === cle && estVu(id, [1, i + 1])));
+const dansSaga = (cle) => [...avis.keys()].some((id) => avis.get(id).gouts?.films?.some((x) => `movie/${x.id}` === cle) || fiche(id).films?.some((x, i) => `movie/${x.id}` === cle && estVu(id, [1, i + 1])));
 function vueTrouve(c) {
   const o = oeuvreDe(c), mien = avis.get(o?.id);
   const ouvrir = () => aller(o ? { ecran: FICHE, id: o.id } : { ecran: PROPOSEE, proposee: c });
@@ -2445,7 +2449,6 @@ async function ajouterVu(c, deja, rang) {
   const choix = await demander({ titre: enSaga ? f.saga.nom : c.titre, enSaga, films, tous, vuAvant, place, rang, commencee: enSaga || place || avis.has(o?.id) && !deja });
   if (!choix) return RIEN;
   if (choix === "passer") return;
-  if (choix === "seul") return seul();
   dire("Enregistrement…", true);
   if (enSaga && !o) {
     o = await trouverOeuvre(c.type, `${f.saga.nom} (saga)`);
@@ -2462,11 +2465,12 @@ async function ajouterVu(c, deja, rang) {
     cocher(o, choix, true, null);
   }
   if (enSaga && deja && deja.id !== o.id && !place) await oterAvis(deja);
+  if (films && choix !== "garder" && avis.has(o.id)) await demanderPrefere(o, choix.map(([, n]) => films[n - 1]));
   chargerPlateformes().then(() => (ici.id === o.id || ici.vue === A_VOIR) && !$("question").open && afficher());
   afficher();
   return choix === "garder" ? "Ajouté à ta liste « Pourquoi pas » ✓" : choix.length < tous.length ? "C'est noté ✓ La suite t'attend dans « À voir »." : place || avis.get(o.id).place ? `« ${o.titre} » : tout vu ✓` : enSaga ? `« ${o.titre} » ajouté dans « À placer » ✓` : rang && "C'est noté ✓";
 }
-/** Renvoie les épisodes ou films vus, « garder » (rien vu), « seul » (ce film sans sa saga), ou null si la fenêtre est fermée. */
+/** Renvoie les épisodes ou films vus, « garder » (rien vu), ou null si la fenêtre est fermée. */
 function demander({ titre, enSaga, films, tous, vuAvant, commencee, place, rang }) {
   const fenetre = $("question");
   return new Promise((repondre) => {
@@ -2492,9 +2496,191 @@ function demander({ titre, enSaga, films, tous, vuAvant, commencee, place, rang 
         el("button", { className: "fort", onclick: () => finir(tous) }, "Oui, tout vu"),
         el("button", { onclick: pasTout }, "Non, pas tout"),
         ...(commencee ? [] : [el("button", { onclick: () => finir("garder") }, "Pas encore commencé")]),
-        ...(enSaga && !place ? [el("button", { className: "lien", onclick: () => finir("seul") }, "Ajouter seulement ce film")] : []),
-        ...(enSaga && place ? [el("button", { onclick: () => finir(vuAvant) }, vuAvant.length > 1 ? "Seulement ceux de ma liste" : "Seulement ce film")] : []),
+        ...(enSaga ? [el("button", { onclick: () => finir(vuAvant) }, vuAvant.length > 1 ? "Seulement ceux de ma liste" : "Seulement ce film")] : []),
         ...(rang ? [el("button", { className: "lien", onclick: () => finir("passer") }, "Passer ce titre")] : [])));
+    fenetre.showModal();
+  });
+}
+// --- Une saga tient sur une seule ligne : ses films ajoutés un par un y sont rangés tout seuls ---
+
+const sagasLaissees = new Set(); // un seul film sorti, ou serveur en panne : ne pas redemander avant la prochaine ouverture
+const sagasFaites = new Set(); // œuvres dont on demandera la suite
+let rangement = null;
+const sagaDe = (a) => { const f = fiche(a.oeuvre); return !f.films && !f.saisons && !sagasLaissees.has(f.saga?.id) && f.saga?.id; };
+/** Films que TMDB partage entre plusieurs sagas, alors qu'on n'en attend qu'une. Pour les autres cas : « Ranger dans une saga », sur la fiche. */
+const FAMILLES = [[268, 364, 414, 415, 272, 155, 49026, 414906]]; // Batman : 1989 à 1997, The Dark Knight, The Batman
+const familleDe = (a) => { const f = fiche(a.oeuvre).films?.map((x) => x.id) ?? [+cleDe(a.oeuvre).split("movie/")[1]]; return FAMILLES.find((l) => f.some((id) => l.includes(id))); };
+/** Mes sagas, la mieux classée d'abord. */
+const mesSagas = () => [...avis.values()].filter((a) => fiche(a.oeuvre).films).sort((a, b) => (a.place ?? 1e9) - (b.place ?? 1e9) || a.oeuvre - b.oeuvre);
+/** La saga de ma liste qui doit accueillir ce titre d'une même famille, s'il y en a une. */
+const accueillante = (a) => { const l = familleDe(a), s = l && mesSagas().find((x) => familleDe(x) === l); return s !== a && !a.trop && s; };
+/** Sans danger à tout moment : ne fait rien pendant un déplacement, un duel, une question, ou sur un autre écran. */
+function rangerSagas() {
+  const libre = () => moi && suivi && !ici.ecran && ici.vue !== DECOUVRIR && !$("appli").hidden && !versus.occupe && !aRanger.size && !envoiEnCours && !document.querySelector("dialog[open]") && !scene.classList.contains("en-main");
+  if (rangement || !libre() || ![...avis.values()].some((a) => sagaDe(a) || accueillante(a))) return rangement ?? Promise.resolve();
+  return (rangement = (async () => {
+    const pour = moi;
+    let faits = 0;
+    const familles = async () => {
+      for (let a; pour === moi && libre() && (a = [...avis.values()].find(accueillante)); ) (await joindre(oeuvres.get(accueillante(a).oeuvre), a)) ? faits++ : (a.trop = true);
+    };
+    try {
+      await travaux;
+      await familles();
+      for (const [id, siens] of Map.groupBy([...avis.values()].filter(sagaDe), sagaDe)) {
+        const cle = cleDe(siens[0].oeuvre);
+        await completerProposee({ tmdb: cle });
+        await travaux;
+        if (pour !== moi || !libre()) break;
+        const saga = completes.get(cle)?.saga;
+        const n = saga?.films?.filter((x) => x.date <= dateDuJour()).length > 1 ? await rangerSaga(saga, siens.filter((a) => avis.get(a.oeuvre) === a)) : 0;
+        faits += n;
+        if (!n) sagasLaissees.add(id);
+      }
+      if (faits) await chargerPlateformes();
+      await familles();
+    } catch (e) {
+      console.error(e); // repris à la prochaine ouverture : un film n'est retiré qu'une fois sa saga enregistrée
+      for (const a of avis.values()) {
+        if (sagaDe(a)) sagasLaissees.add(sagaDe(a));
+        a.trop = true;
+      }
+    }
+    rangement = null;
+    if (faits && pour === moi) {
+      afficher();
+      dire(`${faits} titre${faits > 1 ? "s" : ""} rangé${faits > 1 ? "s" : ""} dans ${faits > 1 ? "leur" : "sa"} saga ✓`);
+    }
+  })());
+}
+/** Les films seuls d'une saga TMDB rejoignent sa ligne, créée s'il le faut. Renvoie leur nombre. */
+async function rangerSaga(saga, siens) {
+  const numero = (a) => saga.films.findIndex((x) => `movie/${x.id}` === cleDe(a.oeuvre)) + 1;
+  siens = siens.filter(numero);
+  if (!siens.length) return 0;
+  const memes = [...oeuvres.values()].filter((x) => fiche(x.id).films && fiche(x.id).saga?.id === saga.id);
+  const o = memes.find((x) => avis.has(x.id)) ?? memes[0] ?? await trouverOeuvre(oeuvres.get(siens[0].oeuvre).type, `${saga.nom} (saga)`);
+  if (!plateformes.get(o.id)?.tmdb) numeros.set(o.id, `movie/${saga.films[0].id}`);
+  if (!(await fondre(o, siens, siens.map(numero)))) return 0;
+  sagasFaites.add(o.id);
+  return siens.length;
+}
+/** Range un film, ou une autre saga, dans une saga de ma liste dont il ne fait pas partie pour TMDB : ses films vus sont gardés dans `gouts.films`. */
+async function joindre(o, a) {
+  const f = fiche(a.oeuvre), id = a.oeuvre, sortis = f.films ? sortisDe(f) : [], faits = sortis.filter((e) => estVu(id, e));
+  const films = f.films ? (faits.length ? faits : sortis).map(([, n]) => f.films[n - 1]) : [{ id: +cleDe(id).split("/")[1], nom: oeuvres.get(id).titre, affiche: f.affiche, date: f.annee ?? "" }];
+  const siens = [...(a.gouts?.films ?? []), ...films.map((x) => ({ id: x.id, nom: x.nom, affiche: x.affiche, date: x.date }))];
+  if (faits.length && faits.length === sortis.length) { // tout est vu : sinon, la suite reste dans « À voir »
+    if (!(await fondre(o, [a], [], siens))) return false;
+    lire(await base.from("episodes").delete().eq("membre", moi).eq("oeuvre", id));
+    vus.delete(id);
+    return true;
+  }
+  return fondre(o, [a], [], siens);
+}
+/** Le cœur des deux : la saga prend la meilleure place s'il lui en manque une, et garde tout ce qui a été dit. Faux, sans rien toucher, si ça ne tient pas. */
+async function fondre(o, siens, numeros, films = []) {
+  siens = siens.toSorted((a, b) => (a.place ?? 1e9) - (b.place ?? 1e9));
+  const mien = avis.get(o.id), tous = [...(mien ? [mien] : []), ...siens], places = siens.filter((a) => a.place && oeuvres.get(a.oeuvre).type === o.type);
+  const reunir = (champ) => [...new Set(tous.flatMap((a) => a[champ] ?? []))], premier = (champ) => tous.map((a) => a[champ]).find(Boolean);
+  const prefere = tous.map((a) => a.gouts?.prefere).find(Boolean) ?? (places.length > 1 ? +cleDe(places[0].oeuvre).split("/")[1] : undefined); // le mieux classé
+  const note = [...(mien?.note ? [mien.note] : []), ...siens.filter((a) => a.note).map((a) => `${oeuvres.get(a.oeuvre).titre} : ${a.note}`)].join("\n");
+  const enPlus = [...new Map([...(mien?.gouts?.films ?? []), ...films].map((x) => [x.id, x])).values()];
+  const herite = !mien?.place && places[0];
+  const valeurs = {
+    place: mien?.place ?? places[0]?.place ?? null, forts: reunir("forts"), faibles: reunir("faibles"), revoir: premier("revoir") ?? "", ou_en: premier("ou_en") ?? "", note,
+    gouts: { ...Object.assign({}, ...tous.toReversed().map((a) => a.gouts)), ...(prefere && { prefere }), ...(enPlus.length && { films: enPlus }) },
+    ...(herite?.duels?.length && { duels: herite.duels }),
+  };
+  if (note.length > 2000 || JSON.stringify(valeurs.gouts).length > 7000) return false; // limites de la base
+  if (mien) {
+    const neuves = Object.fromEntries(Object.entries(valeurs).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(mien[k])));
+    if (Object.keys(neuves).length) lire(await base.from("avis").update(neuves).eq("membre", moi).eq("oeuvre", o.id));
+    Object.assign(mien, neuves);
+  } else avis.set(o.id, lire(await base.from("avis").insert({ oeuvre: o.id, ...valeurs, ajoute_le: siens.map((a) => a.ajoute_le).filter(Boolean).sort()[0] ?? null }).select().single())); // sa date d'origine : rien de neuf pour les amis
+  if (numeros.length) {
+    lire(await base.from("episodes").upsert(numeros.map((episode) => ({ membre: moi, oeuvre: o.id, saison: 1, episode, vu_le: null })), { ignoreDuplicates: true }));
+    const v = vusDe(o.id);
+    if (!v.saisons.has(1)) v.saisons.set(1, new Set());
+    for (const n of numeros) v.saisons.get(1).add(n);
+  }
+  coches++;
+
+  const types = new Set(siens.filter((a) => a.place).map((a) => oeuvres.get(a.oeuvre).type));
+  for (const a of siens) await oterAvis(oeuvres.get(a.oeuvre));
+  if (envies.has(o.id)) await oterEnvie(o);
+  if (herite) { // ses duels gagnés ou perdus passent à la saga
+    const touches = [...avis.values()].filter((a) => a.duels?.includes(herite.oeuvre));
+    for (const a of touches) a.duels = [...new Set(a.duels.map((id) => (id === herite.oeuvre ? o.id : id)))];
+    garderDuels(touches.map((a) => a.oeuvre));
+  }
+  Object.assign(versus, { duel: null, monte: null, retour: null });
+  derniere = null;
+  bilan.replaceChildren();
+  for (const t of types) {
+    const ids = classes(t).map((a) => a.oeuvre);
+    if (ids.length) rangerVersus(t, ids);
+  }
+  for (let i = 0; envoiEnCours && i < 50; i++) await new Promise((r) => setTimeout(r, 100));
+  return true;
+}
+/** Bouton de la fiche, pour les sagas que TMDB sépare : Spider-Man, par exemple. */
+function choixSaga(o) {
+  const a = avis.get(o.id), sagas = mesSagas().filter((x) => x !== a);
+  if (!a || !suivi || fiche(o.id).saisons && !fiche(o.id).films || !cleDe(o.id).startsWith("movie/") || !sagas.length) return [];
+  const ouvrir = () => {
+    const fenetre = $("question");
+    fenetre.onclose = () => fenetre.replaceChildren();
+    fenetre.replaceChildren(el("button", { className: "fermer", onclick: () => fenetre.close() }, "Annuler"), el("h2", { id: "question-titre" }, "Dans quelle saga ?"), el("p", {}, `« ${o.titre} » n'aura plus sa propre place : il sera compté dans la saga.`),
+      el("ul", { className: "affiches" }, ...sagas.map((x) => { const s = oeuvres.get(x.oeuvre); return afficheACocher({ affiche: fiche(s.id).affiche, titre: s.titre }, false, "", () => { fenetre.close(); tenter(async () => {
+        await travaux;
+        if (!(await joindre(s, a))) return "Impossible : cette saga contient déjà trop de texte.";
+        Object.assign(ici, { ecran: FICHE, id: s.id });
+        history.replaceState({ ...ici }, "");
+        montrer(0);
+        return `Rangé dans « ${s.titre} » ✓`;
+      }); }); })));
+    fenetre.showModal();
+  };
+  return [el("button", { onclick: ouvrir }, "Ranger dans une saga")];
+}
+/** Films rangés à la main ou par famille, sous ceux de TMDB. */
+function vueFilmsEnPlus(o) {
+  const a = avis.get(o.id), films = a?.gouts?.films ?? [];
+  const oter = (x) => tenter(async () => {
+    const { films: l, prefere, ...reste } = a.gouts, gouts = { ...reste, ...(prefere && prefere !== x.id && { prefere }), ...(l.length > 1 && { films: l.filter((y) => y.id !== x.id) }) };
+    lire(await base.from("avis").update({ gouts }).eq("membre", moi).eq("oeuvre", o.id));
+    a.gouts = gouts;
+    afficher();
+    return `« ${x.nom} » n'est plus dans cette saga.`;
+  });
+  return films.length ? [el("section", {}, el("h3", {}, "Aussi dans ta saga"), el("ul", { className: "lignes en-plus" }, ...films.map((x) => el("li", {}, photo(x.affiche, 92), el("span", {}, el("strong", {}, x.nom), " ", el("small", {}, String(x.date ?? "").slice(0, 4))), el("button", { "aria-label": `Retirer : ${x.nom}`, onclick: () => oter(x) }, "Retirer")))))] : [];
+}
+
+// --- Le film préféré d'une saga, facultatif ---
+
+const nomPrefere = (a) => a.gouts?.prefere && ([...(fiche(a.oeuvre).films ?? []), ...(a.gouts.films ?? [])].find((x) => x.id === a.gouts.prefere)?.nom ?? "");
+async function garderPrefere(o, id) {
+  const a = avis.get(o.id), { prefere, ...gouts } = a.gouts ?? {};
+  if (prefere !== id) gouts.prefere = id; // toucher le même l'enlève
+  lire(await base.from("avis").update({ gouts }).eq("membre", moi).eq("oeuvre", o.id));
+  a.gouts = gouts;
+}
+const affichesFilms = (o, films, onclick) => el("ul", { className: "affiches preferes" }, ...films.map((x) => afficheACocher({ affiche: x.affiche, titre: x.nom }, avis.get(o.id).gouts?.prefere === x.id, "♥", () => onclick(x))));
+function vuePrefere(o) {
+  const rien = !commence(o.id), sortis = sortisDe(fiche(o.id)).length; // rien de coché : tous ceux qui sont sortis
+  const films = [...(fiche(o.id).films ?? []).filter((_, i) => (rien ? i < sortis : estVu(o.id, [1, i + 1]))), ...(avis.get(o.id)?.gouts?.films ?? [])];
+  return !avis.has(o.id) || films.length < 2 ? [] : [el("section", {}, el("h3", {}, "Ton film préféré"), el("p", { className: "petit" }, "Facultatif. Touche son affiche, touche-la encore pour l'enlever."),
+    affichesFilms(o, films, (x) => tenter(async () => { await garderPrefere(o, x.id); afficher(); })))];
+}
+/** Juste après l'ajout d'une saga. « Passer » : rien n'est enregistré. */
+function demanderPrefere(o, films) {
+  if (films.length < 2 || avis.get(o.id).gouts?.prefere) return;
+  const fenetre = $("question");
+  return new Promise((fini) => {
+    fenetre.onclose = () => { fenetre.replaceChildren(); fini(); };
+    fenetre.replaceChildren(el("button", { className: "fermer", onclick: () => fenetre.close() }, "Passer"), el("h2", { id: "question-titre" }, "Ton film préféré ?"), el("p", {}, `Dans « ${o.titre.replace(/ \(saga\)$/, "")} ». C'est facultatif.`),
+      affichesFilms(o, films, async (x) => { fenetre.close(); await tenter(() => garderPrefere(o, x.id)); }));
     fenetre.showModal();
   });
 }
@@ -2503,6 +2689,7 @@ function aPreciser() {
   const connues = new Set([...oeuvres.values()].filter((o) => fiche(o.id).films && (avis.has(o.id) || commence(o.id))).map((o) => fiche(o.id).saga?.id));
   return TYPES.flatMap((t) => [...classes(t), ...enAttente(t)]).filter((a) => a.revoir !== "Abandonné").map((a) => oeuvres.get(a.oeuvre)).filter((o) => {
     const f = fiche(o.id);
+    if (sagasFaites.has(o.id)) return sortisDe(f).some((e) => !estVu(o.id, e));
     if (commence(o.id)) return false;
     if (f.saisons) return sortisDe(f).length > 1;
     if (!f.saga?.id || connues.has(f.saga.id)) return false;
@@ -2524,6 +2711,7 @@ async function demanderSuites() {
     const sortis = (o) => completes.get(cleDe(o.id))?.saga?.films?.filter((x) => x.date <= dateDuJour()).length > 1;
     liste = liste.filter((o) => fiche(o.id).saisons || sortis(o));
     if (!liste.length || !libre()) return;
+    sagasFaites.clear();
     let faits = 0;
     for (const [i, o] of liste.entries()) {
       const reponse = await ajouterVu({ type: o.type, titre: o.titre, cle: cleDe(o.id) }, o, liste.length > 1 ? `Titre ${i + 1} sur ${liste.length} de ta liste` : "Dans ta liste");
@@ -3134,7 +3322,7 @@ async function ouvrir() {
   await rideau.pret();
   $("toile").querySelector(".nette")?.animate([{ scale: 1.2 }, { scale: 1 }], { duration: calme.matches ? 0 : 2800, easing: "cubic-bezier(.2,.7,.2,1)" });
   await lever(1, "#appli h1", "#toile .legende > *, #onglets, #chercher, #attente, #vide, #classement .oeuvre:nth-child(-n+9), #vues button");
-  chargerPlateformes().then(demanderSuites);
+  chargerPlateformes().then(rangerSagas).then(demanderSuites);
   chargerNouvelles();
   chargerInvitation();
   lireNotifs();
