@@ -1468,7 +1468,8 @@ async function lireMembres() {
   }
   membres = recus.filter((m) => liens.some((l) => l.acceptee && [l.membre, l.ami].includes(m.id)));
 }
-const invites = new Set(); // membres assis à côté de moi
+let aPlusieurs = false; // « Quoi regarder » : solo, ou avec des amis
+const invites = new Set(); // membres assis à côté de moi ; toujours vide en solo
 const trios = new Map(); // catégorie et invités → { liste, debut, cherche, rate }
 const cleTrio = (type) => [type, ...[...invites].sort()].join();
 let motInvitation = null; // donné par amis.sql au créateur de Seenly seulement
@@ -1581,7 +1582,7 @@ function inviter(id) {
   inviter.minuterie = setTimeout(chercherTrios, 700); // le temps d'en asseoir plusieurs
   poserTrios();
 }
-const chercherTrios = () => TYPES.forEach((type) => trios.has(cleTrio(type)) || (!invites.size && !classes(type).length) || chargerTrio(type));
+const chercherTrios = () => (aPlusieurs && !invites.size) || TYPES.forEach((type) => trios.has(cleTrio(type)) || (!invites.size && !classes(type).length) || chargerTrio(type));
 async function chargerTrio(type) {
   const cle = cleTrio(type), pour = moi;
   const trio = trios.get(cle) ?? { liste: [], debut: 0 };
@@ -1613,7 +1614,17 @@ function vueEnsemble() {
   const rangee = el("div", { className: "rangee", role: "group", "aria-label": "Qui regarde ?" }, siege("div", "Toi"), ...(Array.isArray(membres) ? membres.map(asseoir) : []));
   const complet = () => rangee.querySelectorAll("button").forEach((b) => (b.disabled = invites.size >= 6 && b.ariaPressed === "false")); // limite de la fonction serveur
   complet();
-  return [el("h2", {}, "Quoi regarder ?"), rangee, el("p", { id: "consigne", role: "status" }), el("div", { id: "trios" })];
+  const choisir = (oui) => {
+    if (oui === aPlusieurs) return;
+    aPlusieurs = oui;
+    clearTimeout(inviter.minuterie);
+    invites.clear();
+    afficher();
+    chercherTrios();
+    $("volet").querySelector(".types [aria-pressed=true]").focus({ preventScroll: true });
+  };
+  const modes = el("div", { className: "types", role: "group", "aria-label": "Tu regardes" }, ...[["Solo", false], ["Avec des amis", true]].map(([nom, oui]) => el("button", { "aria-pressed": oui === aPlusieurs, onclick: () => choisir(oui) }, nom)));
+  return [el("h2", {}, "Quoi regarder ?"), modes, ...(aPlusieurs ? [rangee] : []), el("p", { id: "consigne", role: "status" }), el("div", { id: "trios" })];
 }
 // Sans refaire les sièges, pour ne pas couper leur mouvement.
 function poserTrios() {
@@ -1621,8 +1632,9 @@ function poserTrios() {
   const noms = [...invites].map(pseudoDe);
   $("consigne").textContent = noms.length
     ? `Pour toi${noms.length > 1 ? ", " + noms.slice(0, -1).join(", ") : ""} et ${noms.at(-1)}, d'après vos classements réunis. Aucun de vous n'a déjà vu ces titres. Les initiales indiquent de qui chacun est proche.`
-    : "Trois idées par catégorie, d'après ce que tu as aimé." + (typeof membres === "string" ? " " + membres : membres?.length ? " Vous êtes plusieurs ? Touche un siège pour y asseoir un ami." : "");
-  $("trios").replaceChildren(...TYPES.map(vueTrio));
+    : !aPlusieurs ? "Trois idées par catégorie, d'après ce que tu as aimé."
+    : typeof membres === "string" ? membres : !membres ? "" : membres.length ? "Choisis un ou plusieurs amis : je réunis vos classements et j'écarte ce que l'un de vous a déjà vu." : "Ajoute d'abord un ami, dans l'onglet « Amis ».";
+  $("trios").replaceChildren(...(aPlusieurs && !noms.length ? [] : TYPES.map(vueTrio)));
 }
 function vueTrio(type) {
   const trio = trios.get(cleTrio(type)) ?? { liste: [], debut: 0, cherche: !!invites.size || classes(type).length > 0 };
@@ -2962,6 +2974,7 @@ async function entrer(id) {
   conseils.clear();
   trios.clear();
   invites.clear();
+  aPlusieurs = false;
   dossiers.clear();
   numeros.clear();
   Object.assign(recherche, { texte: "", trouves: null, etat: "" });
