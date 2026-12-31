@@ -2625,6 +2625,15 @@ async function changerPasse(password) {
   return error.code === "weak_password" ? "Mot de passe trop facile à deviner. Choisis-en un plus long."
     : error.code === "reauthentication_needed" ? "Pour changer de mot de passe, déconnecte-toi, puis reviens avec un code reçu par e-mail." : ECHEC;
 }
+let monPseudo; // celui de la base ; vide tant que le profil n'est pas créé
+/** Crée ou change mon pseudo. Renvoie un message s'il est déjà pris. */
+async function garderPseudo(pseudo) {
+  if (pseudo === monPseudo) return;
+  const { error } = await (monPseudo ? base.from("membres").update({ pseudo }).eq("id", moi) : base.from("membres").insert({ pseudo }));
+  if (error?.code === "23505") return "Ce pseudo est déjà pris.";
+  if (error) throw error;
+  monPseudo = pseudo;
+}
 $("bienvenue").onsubmit = async (evenement) => {
   evenement.preventDefault();
   const bouton = evenement.submitter, pseudo = $("pseudo"), id = moi;
@@ -2634,12 +2643,8 @@ $("bienvenue").onsubmit = async (evenement) => {
   try {
     const refus = await changerPasse($("nouveau-passe").value);
     if (refus) return info(refus);
-    if (!pseudo.disabled) {
-      const { error } = await base.from("membres").insert({ pseudo: pseudo.value.trim() });
-      if (error?.code === "23505") return info("Ce pseudo est déjà pris."), pseudo.focus();
-      if (error) throw error;
-      pseudo.disabled = true; // créé : si la suite rate, ne pas recommencer
-    }
+    const pris = await garderPseudo(pseudo.value.trim());
+    if (pris) return info(pris), pseudo.focus();
     lire(await base.from("identites").insert({ prenom: $("prenom").value.trim(), nom: $("nom").value.trim() }));
     $("nouveau-passe").value = "";
     moi = undefined;
@@ -2706,6 +2711,7 @@ $("mes-infos").onclick = () => {
     return [c, el("label", {}, texte, c)];
   };
   const [cp, lp] = champ("Prénom", { value: prenom, autocomplete: "given-name" }), [cn, ln] = champ("Nom", { value: nom, autocomplete: "family-name" });
+  const [cq, lq] = champ("Pseudo, affiché partout sur Seenly", { value: monPseudo, maxLength: 30, autocomplete: "nickname" });
   const [cm, lm] = champ("Nouveau mot de passe, si tu veux en changer", { type: "password", required: false, minLength: 8, maxLength: 72, autocomplete: "new-password" });
   const etat = el("p", { role: "status" });
   fenetre.onclose = () => fenetre.replaceChildren();
@@ -2716,6 +2722,10 @@ $("mes-infos").onclick = () => {
       bouton.disabled = true;
       etat.textContent = "Enregistrement…";
       try {
+        const pris = await garderPseudo(cq.value.trim());
+        if (pris) return void (etat.textContent = pris), cq.focus();
+        $("qui").textContent = monPseudo;
+        poserMonAvatar();
         const valeurs = { prenom: cp.value.trim(), nom: cn.value.trim() };
         lire(await (identites.has(moi) ? base.from("identites").update(valeurs).eq("membre", moi) : base.from("identites").insert(valeurs)));
         identites.set(moi, { ...identites.get(moi), membre: moi, ...valeurs });
@@ -2730,7 +2740,7 @@ $("mes-infos").onclick = () => {
       } finally {
         bouton.disabled = false;
       }
-    } }, lp, ln, lm, etat, el("button", { className: "fort" }, "Enregistrer")));
+    } }, lq, lp, ln, lm, etat, el("button", { className: "fort" }, "Enregistrer")));
   fenetre.showModal();
 };
 $("sortir").onclick = async () => {
@@ -2847,6 +2857,7 @@ async function entrer(id) {
     info("Ouverture…");
     const [membre, identite] = await Promise.all([base.from("membres").select("pseudo").eq("id", id).maybeSingle().then(lire), base.from("identites").select().eq("membre", id).maybeSingle()]);
     if (identite.data) identites.set(id, identite.data);
+    monPseudo = membre?.pseudo;
     if (membre && choisirPasse && (identite.data || identite.error)) {
       info("");
       $("reprise").hidden = false;
@@ -2861,7 +2872,6 @@ async function entrer(id) {
     info("");
     $("presentation").textContent = membre ? `${membre.pseudo}, il manque ton nom et un mot de passe. C'est demandé une seule fois.` : "Dernière étape avant tes films et séries.";
     $("pseudo").value = membre?.pseudo ?? "";
-    $("pseudo").disabled = !!membre;
     $("bienvenue").hidden = false;
   } catch (e) {
     console.error(e);
