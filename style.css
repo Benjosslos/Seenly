@@ -31,16 +31,39 @@ svg{width:1.45rem;height:1.45rem;fill:none;stroke:currentColor;stroke-width:1.9;
 #enseigne{position:fixed;z-index:51;inset:0;margin:auto;width:max-content;height:1em;transform-origin:0 50%;font:400 clamp(6.5rem,36vw,17rem)/1 var(--titre);pointer-events:none;will-change:transform,opacity}
 
 /* Entrée : le rideau s'ouvre sur l'écran, qui reste clair. */
-#entree{min-height:100dvh;display:grid;place-items:center;padding:8vh 12vw;color:var(--nuit);color-scheme:light;font-size:1.125rem}
-.ecran{width:min(100%,44rem);background:var(--toile);padding:clamp(1.5rem,6vw,4rem);clip-path:polygon(0 0,100% 0,98.5% 100%,1.5% 100%)}
-.ecran h1{margin:0 0 .2em;font-size:clamp(5.5rem,27vw,13rem);line-height:.86}
-.ecran p{margin:0 0 1rem;max-width:34rem}
-.but{font-size:1.3rem;line-height:1.35;font-weight:600}
-.ecran form{margin:1.5rem 0 1rem}
-.ecran label{display:block;margin-bottom:.4rem;font-weight:600}
-.ecran input{background:#fff;border:1px solid #9a8d8d}
-.ecran .fort{background:var(--nuit);color:var(--toile)}
+#entree{min-height:100dvh;display:grid;place-items:center;padding:8vh 1.6rem;color:var(--nuit);color-scheme:light;background:radial-gradient(60rem 34rem at 12% 8%,#a5182699,transparent 62%),radial-gradient(44rem 30rem at 92% 88%,#c4222f80,transparent 65%),radial-gradient(30rem 30rem at 78% 18%,#4a0a1499,transparent 70%),linear-gradient(150deg,#6d0f1a,#3a0911 55%,#580c17)}
+.ecran{width:min(100%,25.5rem);background:var(--toile);padding:2.6rem clamp(1.3rem,6vw,2.4rem) 1.8rem;border:.45rem solid #fff;border-radius:2.6rem;box-shadow:0 2rem 4rem #17000580}
+.ecran :is(h1,h2,p,summary){text-align:center}
+.ecran h1{margin:0;font-size:5.4rem;line-height:.95;color:#b3141f}
+.ecran h2{margin:0 0 .6rem;font-size:2.3rem}
+.ecran p{margin:0 0 1rem}
+.ecran .but{margin-bottom:1.5rem;line-height:1.4}
+.ecran .aide{font-size:.95rem;color:#5d4a4c}
+.ecran form{margin:.8rem 0 1rem}
 .ecran :focus-visible{outline-color:#c4171f}
+.champ{position:relative;display:block;margin-bottom:.9rem}
+.champ input{width:100%;height:3.6rem;padding:1.3rem 1.5rem .3rem;border:1px solid #927e7e;border-radius:99px;background:#fff;box-shadow:0 .5rem 1rem #6d0f1a1c}
+.champ span{position:absolute;left:1.55rem;right:1rem;top:1.05rem;color:#6b5759;pointer-events:none;transform-origin:0 0;transition:translate .15s,scale .15s;white-space:nowrap}
+@media(max-width:23rem){.ecran{padding-inline:.9rem}.champ span{font-size:.88rem}#google{padding-inline:.4rem;font-size:.95rem}}
+.champ input:is(:focus,:not(:placeholder-shown),:autofill)+span{translate:0 -.72rem;scale:.76}
+.champ input:disabled{background:#ebe3da}
+.deux{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.7rem}
+.case{display:flex;align-items:center;gap:.55rem;min-height:2.75rem}
+.case input{flex:none;width:1.3rem;height:1.3rem;min-height:0;padding:0;accent-color:#c4171f}
+.options{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;column-gap:.4rem;font-size:.86rem}
+.options .lien{min-height:2.75rem}
+.ecran form button:not(.lien){width:100%;min-height:3.4rem;border-radius:99px;margin-top:.7rem}
+.ecran form .fort{background:linear-gradient(95deg,#8d1220,#d3212d);color:#fff;font-size:1.1rem;box-shadow:0 .6rem 1.2rem #b3141f45}
+#google{display:flex;align-items:center;justify-content:center;gap:.7rem;background:#fff;border:1px solid #747775;color:#1f1f1f}
+#google[hidden]{display:none}
+#google svg{width:1.25rem;height:1.25rem}
+#recevoir:not(.fort){background:none;text-decoration:underline;text-underline-offset:.25em;font-weight:500}
+#autre-adresse{display:block;margin:1rem auto 0;min-height:2.75rem}
+.ecran:has(#verification:not([hidden]),#reprise:not([hidden]),#bienvenue:not([hidden])) :is(.but-invitation,details){display:none}
+#info{overflow-wrap:anywhere}
+#question form label{display:block;padding:0;cursor:auto}
+#question form input{display:block;width:100%;height:auto;min-height:2.9rem;margin-top:.3rem}
+.identite{font-size:1.25rem;font-weight:600}
 .ligne{display:flex;flex-wrap:wrap;gap:.5rem}
 .ligne input{flex:1 1 13rem;min-width:0}
 #info{font-weight:600}
@@ -283,7 +306,9 @@ time b{display:block;font:400 2.3rem/1 var(--titre);color:var(--toile)}
 #question textarea{width:100%;resize:vertical}
 .invitation{display:grid;gap:.8rem;max-width:40rem;margin:0 0 1.8rem;padding:1.1rem;border-radius:.6rem;background:color-mix(in oklab,var(--velours) 45%,transparent)}
 .membres{display:grid;gap:1.9rem}
-.membres button{width:100%;padding:0;background:none;text-align:left;line-height:1.2}
+.membres .numeros small{display:none}
+.membres .numeros{grid-template-columns:repeat(4,2.7rem);grid-area:1/2/3/3;margin:0;gap:.35rem;width:11.9rem}
+.membres button{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:.8rem;width:100%;padding:0;background:none;text-align:left;line-height:1.2}
 .membres strong{display:block;font:400 2.3rem/1 var(--titre)}
 .membres small{display:block;margin-top:.15rem}
 .numeros{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem;margin-top:.6rem}
@@ -409,7 +434,10 @@ html:has([data-ecran=decouvrir]){overscroll-behavior:none}
 div.mes-amis{display:grid;gap:2rem}
 .mes-amis label{display:block;margin:.5rem 0 .7rem}
 .mes-amis input{width:100%}
-.mes-amis .nom{display:grid}
+.mes-amis .nom{display:grid;justify-items:start}
+.mes-amis .nom :is(strong,.lien){font:400 1.9rem/1.1 var(--titre);text-align:left;overflow-wrap:anywhere}
+.mes-amis .nom .lien{min-height:2.75rem;text-decoration-thickness:1px}
+#volet>.invitation{margin:0}
 .affiches{display:grid;grid-template-columns:repeat(auto-fill,minmax(6.4rem,1fr));gap:1rem .7rem}
 .affiches button{position:relative;display:block;width:100%;padding:0;background:none;text-align:left;font-size:.88rem;line-height:1.25}
 .affiches :is(img,.sans-image){display:block;width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:.35rem;margin-bottom:.4rem;background:#ffffff14}
@@ -457,6 +485,7 @@ div.mes-amis{display:grid;gap:2rem}
   .trouves{grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem 3rem}
   #volet form[role=search]{max-width:36rem}
   .salon{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4rem;align-items:start}
+  .salon>section:first-child{order:2}
   #trios{grid-template-columns:repeat(2,minmax(0,1fr));gap:2.4rem 3rem}
   .seances{grid-template-columns:repeat(auto-fill,minmax(13rem,1fr));gap:1.4rem 1rem}
   /* La toile passe derrière les cartes, lampes baissées. */

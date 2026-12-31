@@ -31,9 +31,20 @@ const lire = ({ data, error }) => {
   return data;
 };
 
-const lienPerime = location.hash.includes("error_code="); // à lire avant que Supabase ne nettoie l'adresse
+const refusEntree = new URLSearchParams(location.hash.slice(1)).get("error_code") ?? new URLSearchParams(location.search).get("error_code"); // à lire avant que Supabase ne nettoie l'adresse
 const INVITATION = new URLSearchParams(location.search).get("invitation"); // mot secret, vérifié par invitation.sql
-const base = window.supabase?.createClient(ADRESSE, CLE);
+/** « Rester connecté » : la connexion est gardée sur l'appareil. Sinon, elle s'oublie quand on ferme Seenly. */
+const RESTER = "seenly-rester";
+const coffre = {
+  getItem: (cle) => sessionStorage.getItem(cle) ?? localStorage.getItem(cle),
+  setItem: (cle, valeur) => {
+    const [garde, oublie] = localStorage.getItem(RESTER) === "non" ? [sessionStorage, localStorage] : [localStorage, sessionStorage];
+    garde.setItem(cle, valeur);
+    oublie.removeItem(cle);
+  },
+  removeItem: (cle) => [localStorage, sessionStorage].forEach((s) => s.removeItem(cle)),
+};
+const base = window.supabase?.createClient(ADRESSE, CLE, { auth: { storage: coffre } });
 
 let moi; // identifiant du membre connecté, null si personne
 const oeuvres = new Map(); // id → œuvre du catalogue commun
@@ -1344,13 +1355,16 @@ let tous = []; // tous les autres membres
 let liens = []; // demandes d'amis qui me concernent : { membre : qui demande, ami, acceptee }
 const recues = () => tous.filter((m) => liens.some((l) => l.membre === m.id && !l.acceptee));
 const envoyees = () => tous.filter((m) => liens.some((l) => l.ami === m.id && !l.acceptee));
+const identites = new Map(); // id → prénom et nom, pour ceux que la base me laisse lire
+const nomDe = (id) => (identites.has(id) ? `${identites.get(id).prenom} ${identites.get(id).nom}` : "");
 const idsAmis = () => membres.map((m) => m.id);
 async function lireMembres() {
   const pour = moi;
-  const [recus, lignes] = await Promise.all([base.from("membres").select("id, pseudo").neq("id", moi).order("pseudo").then(lire), base.from("amis").select("membre, ami, acceptee").then(lire)]);
+  const [recus, lignes, noms] = await Promise.all([base.from("membres").select("id, pseudo").neq("id", moi).order("pseudo").then(lire), base.from("amis").select("membre, ami, acceptee").then(lire), base.from("identites").select()]);
   if (pour !== moi) return;
   tous = recus;
   liens = lignes;
+  for (const n of noms.data ?? []) identites.set(n.membre, n);
   membres = recus.filter((m) => liens.some((l) => l.acceptee && [l.membre, l.ami].includes(m.id)));
 }
 const invites = new Set(); // membres assis à côté de moi
@@ -1373,9 +1387,10 @@ function boutonInviter() {
   return [el("button", { className: "inviter", onclick: envoyerLien }, "Inviter un ami")];
 }
 /** Une personne, son état et ses boutons : [nom, action, principal]. */
-const personne = (m, etat, ...boutons) => el("li", {}, el("span", { className: "nom" }, el("strong", {}, m.pseudo), el("small", {}, etat)),
+const personne = (m, etat, ...boutons) => el("li", {}, el("span", { className: "nom" }, idsAmis().includes(m.id) || recues().includes(m) ? el("button", { className: "lien", "aria-label": `Voir le profil de ${m.pseudo}`, onclick: () => ouvrirAmi(m.id) }, m.pseudo) : el("strong", {}, m.pseudo), el("small", {}, etat)),
   el("span", { className: "choix" }, ...boutons.map(([nom, action, fort]) => el("button", { className: fort ? "fort" : "", "aria-label": `${nom} : ${m.pseudo}`, onclick: (e) => { e.currentTarget.disabled = true; tenter(action).then(afficher); } }, nom))));
-const demandeRecue = (m) => personne(m, "Te demande en ami", ["Accepter", () => accepterAmi(m), true], ["Refuser", () => oterLien(m, `Demande de ${m.pseudo} refusée.`)]);
+const reponsesDemande = (m) => [["Accepter", () => accepterAmi(m), true], ["Refuser", () => oterLien(m, `Demande de ${m.pseudo} refusée.`)]];
+const demandeRecue = (m) => personne(m, `${nomDe(m.id) ? `${nomDe(m.id)} te` : "Te"} demande en ami`, ...reponsesDemande(m));
 function boutonsAmis() {
   return [...(recues().length ? [el("ul", { className: "lignes mes-amis" }, ...recues().map(demandeRecue))] : []),
     el("div", { className: "choix" }, el("button", { className: membres?.length ? "" : "fort", onclick: () => aller({ vue: AMIS, ecran: MES_AMIS }) }, membres?.length ? "Gérer mes amis" : "Ajouter un ami"), ...boutonInviter())];
@@ -1386,7 +1401,7 @@ const trouvesAmis = el("ul", { className: "lignes" });
 function poserTrouvesAmis() {
   const texte = champAmi.value.trim().toLowerCase();
   const trouves = texte.length < 2 ? [] : tous.filter((m) => m.pseudo.toLowerCase().includes(texte)).slice(0, 10);
-  trouvesAmis.replaceChildren(...trouves.map((m) => idsAmis().includes(m.id) ? personne(m, "Dans tes amis") : recues().includes(m) ? demandeRecue(m)
+  trouvesAmis.replaceChildren(...trouves.map((m) => idsAmis().includes(m.id) ? personne(m, nomDe(m.id) || "Dans tes amis") : recues().includes(m) ? demandeRecue(m)
     : envoyees().includes(m) ? personne(m, "Demande envoyée") : personne(m, "", ["Ajouter", () => demanderAmi(m), true])),
     ...(texte.length > 1 && !trouves.length ? [el("li", {}, `Personne ne s'appelle « ${champAmi.value.trim()} ».`)] : []));
 }
@@ -1398,7 +1413,7 @@ function vueMesAmis() {
     ...partie("Demandes reçues", recues(), demandeRecue),
     el("section", {}, el("h3", {}, "Ajouter un ami"), el("label", { htmlFor: "champ-ami" }, "Cherche son pseudo sur Seenly. Vous serez amis dès que ta demande sera acceptée."), champAmi, trouvesAmis),
     ...partie("Demandes envoyées", envoyees(), (m) => personne(m, "Pas encore de réponse", ["Annuler", () => oterLien(m, "Demande annulée.")])),
-    ...partie(`Amis (${membres.length})`, membres, (m) => personne(m, "", ["Retirer", () => (confirm(`Retirer ${m.pseudo} de tes amis ?`) ? oterLien(m, `${m.pseudo} n'est plus dans tes amis.`) : "")])))];
+    ...partie(`Amis (${membres.length})`, membres, (m) => personne(m, nomDe(m.id), ["Retirer", () => (confirm(`Retirer ${m.pseudo} de tes amis ?`) ? oterLien(m, `${m.pseudo} n'est plus dans tes amis.`) : "")])))];
 }
 /** Relit mes liens et tout ce qui parlait de mes amis. */
 async function relireAmis() {
@@ -1606,13 +1621,13 @@ function vueAmis() {
     const siens = TYPES.map((t) => premiers?.find((a) => a.membre === m.id && oeuvres.get(a.oeuvre)?.type === t)).filter(Boolean).map((a) => oeuvres.get(a.oeuvre));
     return el("li", {}, el("button", { onclick: () => ouvrirAmi(m.id) },
       el("strong", {}, m.pseudo),
-      el("small", {}, siens.length ? "Ses numéros 1" : premiers ? "Aucun titre classé pour l'instant" : ""),
+      el("small", {}, siens.length ? "Voir son profil" : premiers ? "Aucun titre classé pour l'instant" : ""),
       el("span", { className: "numeros" }, ...siens.map((o) => survolerAffiche(el("span", {}, photo(fiche(o.id).affiche, 185), el("small", {}, o.titre)), o.titre, () => fiche(o.id))))));
   };
   return [el("h2", {}, "Amis"), ...boutonsAmis(), ...invitationNotifs(),
     ...(typeof membres === "string" ? [el("p", {}, membres)] : !membres ? [el("p", {}, "Chargement…")]
       : !membres.length ? [el("p", {}, "Tu n'as pas encore d'amis ici. Leurs listes et leurs nouvelles s'afficheront sur cette page.")]
-      : [el("div", { className: "salon" }, vueNouvelles(), el("section", {}, el("h3", {}, "Leurs listes"), el("ul", { className: "membres" }, ...membres.map(carte))))])];
+      : [el("div", { className: "salon" }, el("section", {}, el("h3", {}, "Mes amis"), el("ul", { className: "membres" }, ...membres.map(carte))), vueNouvelles())])];
 }
 let nouvelles = null; // ce que les autres ont regardé, ajouté ou commenté, du plus récent au plus ancien ; `rate` : pas chargé
 let montrees = 6; // nouvelles affichées
@@ -1827,7 +1842,7 @@ function projeterAmi() {
   const siens = dossiers.get(ici.ami)?.avis ?? [];
   const places = siens.filter((a) => a.place), communs = places.filter((a) => avis.get(a.oeuvre)?.place).length;
   const premier = places.find((a) => a.place === 1 && oeuvres.get(a.oeuvre)?.type === choixAmi.type) ?? places[0];
-  projeter(premier ? fiche(premier.oeuvre) : {}, el("h2", {}, nomAmi()),
+  projeter(premier ? fiche(premier.oeuvre) : {}, el("h2", {}, nomAmi()), ...(nomDe(ici.ami) ? [el("p", { className: "identite" }, nomDe(ici.ami))] : []),
     el("p", {}, places.length ? `${places.length} titre${places.length > 1 ? "s" : ""} classé${places.length > 1 ? "s" : ""}, dont ${communs} en commun avec toi` : ""));
 }
 function vueAmi() {
@@ -1843,7 +1858,10 @@ function vueAmi() {
   const PARTIES = { Classement: classementAmi, Avis: avisAmi, Historique: historiqueAmi };
   const noms = Object.keys(PARTIES);
   const siens = d.avis.filter((a) => oeuvres.get(a.oeuvre)?.type === type);
+  const demande = Array.isArray(membres) && recues().find((m) => m.id === ici.ami);
   return [
+    ...(demande ? [el("aside", { className: "invitation" }, el("p", {}, el("strong", {}, `${nomAmi()} te demande en ami.`), " Tu peux regarder son profil avant de répondre."),
+      el("div", { className: "choix" }, ...reponsesDemande(demande).map(([nom, action, fort]) => el("button", { className: fort ? "fort" : "", onclick: () => tenter(action).then(() => (fort ? afficher() : aller({ vue: AMIS }))) }, nom))))] : []),
     el("div", { className: "parties", role: "group", "aria-label": "Afficher" }, ...noms.map((p, i) => el("button", { "aria-pressed": p === partie, onclick: choisir({ partie: p }, i) }, p))),
     ...(partie === "Historique" ? [] : [el("div", { className: "types", role: "group", "aria-label": "Catégorie" }, ...TYPES.map((t, i) => el("button", { "aria-pressed": t === type, onclick: choisir({ type: t }, noms.length + i) }, t)))]),
     PARTIES[partie](partie === "Historique" ? d : siens, d),
@@ -1949,7 +1967,7 @@ function statistiques() {
 }
 const mesPremiers = () => TYPES.map((t) => oeuvres.get(classes(t)[0]?.oeuvre)).filter(Boolean);
 function projeterProfil() {
-  projeter(mesPremiers()[0] ? fiche(mesPremiers()[0].id) : {}, el("h2", {}, $("qui").textContent), el("p", {}, avis.size ? `${pluriel(avis.size, "titre")} vu${avis.size > 1 ? "s" : ""}` : ""));
+  projeter(mesPremiers()[0] ? fiche(mesPremiers()[0].id) : {}, el("h2", {}, $("qui").textContent), ...(nomDe(moi) ? [el("p", { className: "identite" }, nomDe(moi))] : []), el("p", {}, avis.size ? `${pluriel(avis.size, "titre")} vu${avis.size > 1 ? "s" : ""}` : ""));
 }
 function vueProfil() {
   if (!avis.size) return [el("p", {}, "Tes chiffres s'afficheront ici dès que tu auras ajouté des titres."), el("div", { className: "choix" }, el("button", { className: "fort", onclick: ouvrirRecherche }, "Ajouter un titre"))];
@@ -2436,10 +2454,90 @@ async function envoyerAvis(id, { etape, ...b }, bouton) {
 // Sur iPhone, le lien de l'e-mail ouvre Safari et non l'appli installée : le code, lui, marche partout.
 // L'adresse est gardée car l'appli peut se recharger pendant qu'on lit l'e-mail.
 const ATTENTE = "seenly-code-attendu";
+async function entrerParPasse(email, bouton) {
+  if (!$("passe").value) return $("passe").focus(), info("Tape ton mot de passe, ou reçois un code.");
+  bouton.disabled = true;
+  info("Connexion…");
+  const { error } = await base.auth.signInWithPassword({ email, password: $("passe").value });
+  bouton.disabled = false;
+  if (!error) return void ($("passe").value = ""); // la suite se passe dans entrer()
+  console.error(error);
+  if (error.status === 429) info("Trop d'essais. Attends un peu avant de réessayer.");
+  else if (error.code === "invalid_credentials") info("Adresse ou mot de passe faux. Pas encore de mot de passe ? Reçois un code.");
+  else info("Connexion impossible. Vérifie ta connexion et réessaie.");
+}
+const POUR_PASSE = "seenly-code-pour-passe"; // le code attendu sert à changer de mot de passe
+function attendreCode(email, message) {
+  localStorage.setItem(ATTENTE, email);
+  $("connexion").hidden = true;
+  $("verification").hidden = false;
+  $("code").value = "";
+  $("code").focus();
+  info(message);
+}
+$("autre-adresse").onclick = () => {
+  [ATTENTE, POUR_PASSE].forEach((cle) => localStorage.removeItem(cle));
+  $("verification").hidden = true;
+  $("connexion").hidden = false;
+  info("");
+  $("email").focus();
+};
+/** Le bouton Google ne s'affiche que s'il est réglé dans Supabase. Un nouveau s'inscrit d'abord avec son invitation. */
+async function proposerGoogle() {
+  if (INVITATION || !base || !$("google").hidden) return;
+  try {
+    const reglages = await (await fetch(`${ADRESSE}/auth/v1/settings`, { headers: { apikey: CLE } })).json();
+    $("google").hidden = !reglages.external?.google;
+  } catch (e) {
+    console.error(e); // sans lui, il reste le mot de passe et le code
+  }
+}
+$("google").onclick = async () => {
+  localStorage.setItem(RESTER, $("rester").checked ? "oui" : "non");
+  $("google").disabled = true;
+  info("Ouverture de Google…");
+  const { error } = await base.auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: "select_account" } } });
+  if (!error) return; // la page part chez Google
+  console.error(error);
+  $("google").disabled = false;
+  info("Google ne répond pas. Réessaie, ou utilise ton mot de passe.");
+};
+addEventListener("pageshow", () => ($("google").disabled = false)); // retour en arrière depuis Google
+$("oublie").onclick = async () => {
+  if (!$("email").reportValidity()) return;
+  const email = $("email").value.trim();
+  localStorage.setItem(RESTER, $("rester").checked ? "oui" : "non");
+  $("oublie").disabled = true;
+  info("Envoi…");
+  const { error } = await base.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+  $("oublie").disabled = false;
+  if (!error) {
+    localStorage.setItem(POUR_PASSE, "oui");
+    return attendreCode(email, `Si ${email} a un compte, le code vient de partir. Ensuite, tu choisiras ton nouveau mot de passe.`);
+  }
+  console.error(error);
+  info(error.status === 429 ? "Trop de demandes. Attends un peu avant de réessayer." : "Envoi impossible. Vérifie ta connexion et réessaie.");
+};
+let choisirPasse = false; // vrai après un code « mot de passe oublié »
+$("reprise").onsubmit = async (evenement) => {
+  evenement.preventDefault();
+  const bouton = evenement.submitter, id = moi;
+  bouton.disabled = true;
+  info("Enregistrement…");
+  const refus = await changerPasse($("passe-choisi").value);
+  bouton.disabled = false;
+  if (refus) return info(refus);
+  $("passe-choisi").value = "";
+  choisirPasse = false;
+  moi = undefined;
+  entrer(id);
+};
 $("connexion").onsubmit = async (evenement) => {
   evenement.preventDefault();
-  const bouton = evenement.submitter;
   const email = $("email").value.trim();
+  if (!INVITATION) localStorage.setItem(RESTER, $("rester").checked ? "oui" : "non");
+  if (!INVITATION && evenement.submitter !== $("recevoir")) return entrerParPasse(email, $("entrer"));
+  const bouton = $("recevoir");
   bouton.disabled = true;
   info("Envoi…");
   const { error } = await base.auth.signInWithOtp({
@@ -2449,11 +2547,8 @@ $("connexion").onsubmit = async (evenement) => {
   bouton.disabled = false;
   if (error) console.error(error);
   if (!error) {
-    localStorage.setItem(ATTENTE, email);
-    $("verification").hidden = false;
-    $("code").value = "";
-    $("code").focus();
-    info("E-mail envoyé. Tape le code qu'il contient. Regarde aussi dans les spams.");
+    localStorage.removeItem(POUR_PASSE);
+    attendreCode(email, `Code envoyé à ${email}. Regarde aussi dans les spams.`);
   } else if (error.status === 429) info("Trop de demandes. Attends un peu avant de réessayer.");
   else if (error.status === 403) info("Ce lien d'invitation n'est plus valable. Demande le nouveau à la personne qui t'invite.");
   else if (["otp_disabled", "signup_disabled", "email_address_not_authorized"].includes(error.code)) info("Cette adresse n'a pas encore de compte. Ouvre d'abord ton lien d'invitation.");
@@ -2464,7 +2559,7 @@ $("verification").onsubmit = async (evenement) => {
   const bouton = evenement.submitter;
   bouton.disabled = true;
   info("Vérification…");
-  const { error } = await base.auth.verifyOtp({ email: localStorage.getItem(ATTENTE), token: $("code").value.replace(/\D/g, ""), type: "email" });
+  const { error } = await base.auth.verifyOtp({ email: localStorage.getItem(ATTENTE), token: $("code").value.replace(/\D/g, ""), type: localStorage.getItem(POUR_PASSE) ? "recovery" : "email" });
   bouton.disabled = false;
   if (!error) return; // la suite se passe dans entrer()
   console.error(error);
@@ -2473,16 +2568,76 @@ $("verification").onsubmit = async (evenement) => {
   else info("Vérification impossible. Vérifie ta connexion et réessaie.");
 };
 $("connus").onclick = () => { accueil.type = ici.type; aller({ ecran: ACCUEIL }); };
+$("voir-passe").onchange = (e) => ($("nouveau-passe").type = e.target.checked ? "text" : "password");
+/** Renvoie un message si la base refuse, rien si c'est bon. */
+async function changerPasse(password) {
+  const { error } = await base.auth.updateUser({ password });
+  if (!error || error.code === "same_password") return;
+  console.error(error);
+  return error.code === "weak_password" ? "Mot de passe trop facile à deviner. Choisis-en un plus long."
+    : error.code === "reauthentication_needed" ? "Pour changer de mot de passe, déconnecte-toi, puis reviens avec un code reçu par e-mail." : ECHEC;
+}
 $("bienvenue").onsubmit = async (evenement) => {
   evenement.preventDefault();
-  const { error } = await base.from("membres").insert({ pseudo: $("pseudo").value.trim() });
-  if (!error) {
-    const id = moi;
+  const bouton = evenement.submitter, pseudo = $("pseudo"), id = moi;
+  localStorage.setItem(RESTER, $("rester-inscrit").checked ? "oui" : "non");
+  bouton.disabled = true;
+  info("Enregistrement…");
+  try {
+    const refus = await changerPasse($("nouveau-passe").value);
+    if (refus) return info(refus);
+    if (!pseudo.disabled) {
+      const { error } = await base.from("membres").insert({ pseudo: pseudo.value.trim() });
+      if (error?.code === "23505") return info("Ce pseudo est déjà pris."), pseudo.focus();
+      if (error) throw error;
+      pseudo.disabled = true; // créé : si la suite rate, ne pas recommencer
+    }
+    lire(await base.from("identites").insert({ prenom: $("prenom").value.trim(), nom: $("nom").value.trim() }));
+    $("nouveau-passe").value = "";
     moi = undefined;
-    return entrer(id);
+    entrer(id);
+  } catch (e) {
+    console.error(e);
+    info(ECHEC);
+  } finally {
+    bouton.disabled = false;
   }
-  console.error(error);
-  info(error.code === "23505" ? "Ce pseudo est déjà pris." : ECHEC);
+};
+/** Corriger son prénom, son nom, ou changer de mot de passe. */
+$("mes-infos").onclick = () => {
+  $("compte").open = false;
+  const fenetre = $("question"), { prenom = "", nom = "" } = identites.get(moi) ?? {};
+  const champ = (texte, valeurs) => {
+    const c = el("input", { required: true, maxLength: 40, ...valeurs });
+    return [c, el("label", {}, texte, c)];
+  };
+  const [cp, lp] = champ("Prénom", { value: prenom, autocomplete: "given-name" }), [cn, ln] = champ("Nom", { value: nom, autocomplete: "family-name" });
+  const [cm, lm] = champ("Nouveau mot de passe, si tu veux en changer", { type: "password", required: false, minLength: 8, maxLength: 72, autocomplete: "new-password" });
+  const etat = el("p", { role: "status" });
+  fenetre.onclose = () => fenetre.replaceChildren();
+  fenetre.replaceChildren(el("button", { className: "fermer", onclick: () => fenetre.close() }, "Fermer"), el("h2", { id: "question-titre" }, "Mes informations"),
+    el("form", { onsubmit: async (e) => {
+      e.preventDefault();
+      const bouton = e.submitter;
+      bouton.disabled = true;
+      etat.textContent = "Enregistrement…";
+      try {
+        const valeurs = { prenom: cp.value.trim(), nom: cn.value.trim() };
+        lire(await (identites.has(moi) ? base.from("identites").update(valeurs).eq("membre", moi) : base.from("identites").insert(valeurs)));
+        identites.set(moi, { membre: moi, ...valeurs });
+        const refus = cm.value && await changerPasse(cm.value);
+        if (refus) return void (etat.textContent = refus);
+        fenetre.close();
+        dire("Enregistré ✓");
+        if (ici.ecran === PROFIL) afficher();
+      } catch (x) {
+        console.error(x);
+        etat.textContent = ECHEC;
+      } finally {
+        bouton.disabled = false;
+      }
+    } }, lp, ln, lm, etat, el("button", { className: "fort" }, "Enregistrer")));
+  fenetre.showModal();
 };
 $("sortir").onclick = async () => {
   await couperNotifs().catch(console.error); // sinon cet appareil recevrait celles du compte quitté
@@ -2525,7 +2680,7 @@ async function mettreAJour() {
     const nouvelle = versionDe(await (await fetch(location.pathname, { cache: "reload" })).text());
     if (!nouvelle || nouvelle === versionDe(document.documentElement.outerHTML) || sessionStorage.getItem("seenly-version") === nouvelle) return;
     await travaux;
-    if (document.querySelector("dialog[open]") || [AVIS, ACCUEIL].includes(ici.ecran) || document.activeElement?.matches("input, textarea, select") || cochesEnCours || envoiEnCours || aRanger.size) return; // rien ne doit se perdre : au prochain retour
+    if (document.querySelector("dialog[open]") || !$("entree").hidden && document.body.dataset.ecran === "entree" && moi || [AVIS, ACCUEIL].includes(ici.ecran) || document.activeElement?.matches("input, textarea, select") || cochesEnCours || envoiEnCours || aRanger.size) return; // rien ne doit se perdre : au prochain retour
     sessionStorage.setItem("seenly-version", nouvelle); // un seul essai par version : jamais en boucle
     location.reload();
   } catch {} // hors ligne : au prochain retour
@@ -2576,26 +2731,43 @@ async function entrer(id) {
   document.body.dataset.ecran = "entree";
   $("appli").hidden = true;
   $("entree").hidden = false;
-  $("bienvenue").hidden = true;
-  if (id !== null) localStorage.removeItem(ATTENTE);
+  $("bienvenue").hidden = $("reprise").hidden = true;
+  if (id !== null) [ATTENTE, POUR_PASSE].forEach((cle) => localStorage.removeItem(cle));
   const attendu = localStorage.getItem(ATTENTE);
-  $("connexion").hidden = id !== null;
+  $("connexion").hidden = id !== null || !!attendu;
+  $("par-passe").hidden = !!INVITATION; // un nouveau n'en a pas encore
+  $("recevoir").className = INVITATION ? "fort" : "";
+  $("recevoir").textContent = INVITATION ? "Recevoir mon code" : "Me connecter avec un code";
+  $("rester").checked = $("rester-inscrit").checked = localStorage.getItem(RESTER) !== "non";
+  identites.clear();
   $("verification").hidden = !attendu;
   if (attendu) $("email").value = attendu;
   $("code").value = "";
   if (id === null) {
-    info(lienPerime ? "Ce lien a expiré ou a déjà servi. Demandes-en un nouveau." : INVITATION && !attendu ? "Bienvenue ! Tape ton adresse e-mail pour créer ton compte." : "");
+    proposerGoogle();
+    info(attendu ? `Code envoyé à ${attendu}. Regarde aussi dans les spams.` : refusEntree?.startsWith("otp") ? "Ce lien a expiré ou a déjà servi. Demandes-en un nouveau."
+      : refusEntree ? "Google n'a pas pu te connecter. Pas encore de compte ? Ouvre d'abord le lien d'invitation d'un ami, puis choisis la même adresse chez Google." : INVITATION ? "Bienvenue ! Tape ton adresse e-mail pour créer ton compte." : "");
     return leverEntree();
   }
   try {
     info("Ouverture…");
-    const membre = lire(await base.from("membres").select("pseudo").eq("id", id).maybeSingle());
-    if (membre) {
+    const [membre, identite] = await Promise.all([base.from("membres").select("pseudo").eq("id", id).maybeSingle().then(lire), base.from("identites").select().eq("membre", id).maybeSingle()]);
+    if (identite.data) identites.set(id, identite.data);
+    if (membre && choisirPasse && (identite.data || identite.error)) {
+      info("");
+      $("reprise").hidden = false;
+      return leverEntree();
+    }
+    choisirPasse = false; // le formulaire d'inscription demande déjà un mot de passe
+    if (membre && (identite.data || identite.error)) { // une panne ici ne ferme pas l'appli
       $("qui").textContent = membre.pseudo;
       $("compte").firstElementChild.textContent = membre.pseudo[0].toUpperCase();
       return await ouvrir();
     }
     info("");
+    $("presentation").textContent = membre ? `${membre.pseudo}, il manque ton nom et un mot de passe. C'est demandé une seule fois.` : "Dernière étape avant tes films et séries.";
+    $("pseudo").value = membre?.pseudo ?? "";
+    $("pseudo").disabled = !!membre;
     $("bienvenue").hidden = false;
   } catch (e) {
     console.error(e);
@@ -2606,7 +2778,13 @@ async function entrer(id) {
 
 if (base) {
   // setTimeout : Supabase interdit d'appeler la base pendant ce signal.
-  base.auth.onAuthStateChange((_, session) => setTimeout(entrer, 0, session?.user.id ?? null));
+  base.auth.onAuthStateChange((evenement, session) => {
+    if (evenement === "PASSWORD_RECOVERY") {
+      choisirPasse = true;
+      moi = undefined; // déjà connecté ici : demander quand même le mot de passe
+    }
+    setTimeout(entrer, 0, session?.user.id ?? null);
+  });
 
   const options = {
     group: "titres", handle: ".poignee", animation: 150, ghostClass: "fantome",

@@ -11,11 +11,11 @@
 <link rel="apple-touch-icon" href="icone-192.png">
 <link rel="preload" as="font" type="font/woff2" href="https://cdn.jsdelivr.net/npm/@fontsource/league-gothic@6.0.1/files/league-gothic-latin-400-normal.woff2" crossorigin>
 <!-- ?v= : à augmenter à chaque mise en ligne, sinon le navigateur garde l'ancienne version un moment. -->
-<link rel="stylesheet" href="style.css?v=16">
-<script defer src="rideau.js?v=16"></script>
+<link rel="stylesheet" href="style.css?v=17">
+<script defer src="rideau.js?v=17"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js" integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.7/Sortable.min.js" integrity="sha384-DgmC6Xe2bSN2WjTDXzWYbUbxyhNP+NNkGDR/g78pCXV7E7rcVTGxVg0uIVCUUcBc" crossorigin="anonymous"></script>
-<script defer src="app.js?v=16"></script>
+<script defer src="app.js?v=17"></script>
 </head>
 <body>
 
@@ -25,30 +25,51 @@
 <div id="entree">
   <main class="ecran">
     <h1>Seenly</h1>
-    <p class="but">Classe tes films, séries, animés et dessins animés, et vois ce que tes amis en ont pensé.</p>
     <form id="connexion" hidden>
-      <label for="email">Ton adresse e-mail</label>
-      <div class="ligne">
-        <input id="email" type="email" autocomplete="email" required>
-        <button class="fort">Recevoir mon code</button>
+      <p class="but">Classe tes films et tes séries, et vois ce que tes amis en ont pensé.</p>
+      <label class="champ"><input id="email" placeholder=" " type="email" autocomplete="username" required><span>Adresse e-mail</span></label>
+      <div id="par-passe">
+        <label class="champ"><input id="passe" placeholder=" " type="password" autocomplete="current-password"><span>Mot de passe</span></label>
+        <div class="options">
+          <label class="case"><input id="rester" type="checkbox" checked> Rester connecté</label>
+          <button type="button" class="lien" id="oublie">Mot de passe oublié ?</button>
+        </div>
+        <button class="fort" id="entrer">Me connecter</button>
+        <button type="button" id="google" hidden>
+          <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+          Continuer avec Google
+        </button>
       </div>
+      <button id="recevoir">Me connecter avec un code</button>
     </form>
     <form id="verification" hidden>
-      <label for="code">Code reçu par e-mail</label>
-      <div class="ligne">
-        <input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="\s*(\d\s*){6,10}" title="Les chiffres du code reçu par e-mail" required>
-        <button class="fort">Me connecter</button>
-      </div>
+      <h2>Vérifie tes e-mails</h2>
+      <p class="aide">Ce code prouve que l'adresse est bien à toi, et protège ton compte.</p>
+      <label class="champ"><input id="code" placeholder=" " inputmode="numeric" autocomplete="one-time-code" pattern="\s*(\d\s*){6,10}" title="Les chiffres du code reçu par e-mail" required><span>Code reçu par e-mail</span></label>
+      <button class="fort">Valider</button>
+      <button type="button" class="lien" id="autre-adresse">Revenir à la connexion</button>
+    </form>
+    <form id="reprise" hidden>
+      <h2>Nouveau mot de passe</h2>
+      <label class="champ"><input id="passe-choisi" placeholder=" " type="password" minlength="8" maxlength="72" autocomplete="new-password" required><span>Mot de passe, 8 caractères min.</span></label>
+      <button class="fort">Enregistrer</button>
     </form>
     <form id="bienvenue" hidden>
-      <label for="pseudo">Ton pseudo, visible par les autres membres</label>
-      <div class="ligne">
-        <input id="pseudo" maxlength="30" autocomplete="nickname" required>
-        <button class="fort">Commencer</button>
+      <h2>Ton profil</h2>
+      <p id="presentation"></p>
+      <div class="deux">
+        <label class="champ"><input id="prenom" placeholder=" " maxlength="40" autocomplete="given-name" required><span>Prénom</span></label>
+        <label class="champ"><input id="nom" placeholder=" " maxlength="40" autocomplete="family-name" required><span>Nom</span></label>
       </div>
+      <p class="aide">Seuls tes amis et ceux à qui tu envoies une demande voient ton nom.</p>
+      <label class="champ"><input id="pseudo" placeholder=" " maxlength="30" autocomplete="nickname" required><span>Pseudo</span></label>
+      <label class="champ"><input id="nouveau-passe" placeholder=" " type="password" minlength="8" maxlength="72" autocomplete="new-password" required><span>Mot de passe, 8 caractères min.</span></label>
+      <label class="case"><input id="voir-passe" type="checkbox"> Afficher le mot de passe</label>
+      <label class="case"><input id="rester-inscrit" type="checkbox" checked> Rester connecté</label>
+      <button class="fort">Commencer</button>
     </form>
     <p id="info" role="status"></p>
-    <p>L'inscription se fait sur invitation.</p>
+    <p class="but-invitation">L'inscription se fait sur invitation.</p>
     <details>
       <summary>L'ajouter à ton téléphone</summary>
       <ul>
@@ -71,6 +92,7 @@
         <summary aria-label="Ton compte"></summary>
         <div>
           <p id="qui"></p>
+          <button id="mes-infos">Mes informations</button>
           <button id="sortir">Se déconnecter</button>
           <img src="https://www.themoviedb.org/assets/v4/logos/v2/blue_long_2-9665a76b1ae401a510ec1e0ca40ddcb3b0cfe45f1d51b77a308fea0845885648.svg" alt="TMDB" loading="lazy" referrerpolicy="no-referrer">
           <p>Affiches et informations : TMDB. Plateformes : données JustWatch, fournies par TMDB.</p>
