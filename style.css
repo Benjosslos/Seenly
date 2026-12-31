@@ -107,6 +107,7 @@ summary{cursor:pointer}
 #qui{font:400 1.8rem/1 var(--titre);color:var(--toile)}
 #vues{position:fixed;z-index:20;inset:auto 0 0;display:flex;justify-content:space-between;background:#0f0609;padding:.35rem clamp(.4rem,2.5vw,1rem) calc(.35rem + var(--bas))}
 #vues button{display:grid;justify-items:center;gap:.05rem;min-width:2.75rem;padding:.35rem 0;background:none;color:var(--brume);font-size:clamp(.66rem,3vw,.82rem);white-space:nowrap}
+@media(max-width:23rem){#vues button{white-space:normal;line-height:1.1;align-content:start;font-size:.6rem}}
 #vues [aria-current=page]{color:var(--toile)}
 #vues [aria-current=page] svg{stroke:var(--rouge)}
 #onglets{display:flex;gap:1.2rem;overflow-x:auto;scrollbar-width:none;padding:.5rem 1.1rem .4rem}
@@ -167,9 +168,9 @@ dd{white-space:pre-line;overflow-wrap:anywhere}
 dl+.petit{margin-top:.5rem}
 #reponses article{border-left:3px solid color-mix(in oklab,var(--lum) 60%,var(--toile));padding-left:.9rem;margin-top:1.1rem}
 h4{display:flex;justify-content:space-between;gap:.8rem;margin-bottom:.3rem;font-size:1.05rem}
-:is([data-ecran=avis],[data-ecran=envies],[data-ecran=ensemble],[data-ecran=avoir],[data-ecran=amis]) #toile{display:none}
+:is([data-ecran=avis],[data-ecran=envies],[data-ecran=ensemble],[data-ecran=versus],[data-ecran=avoir],[data-ecran=amis]) #toile{display:none}
 :is([data-ecran=rechercher],[data-ecran=accueil],[data-ecran=mesamis]) #toile{display:none}
-:is([data-ecran=accueil],[data-ecran=mesamis],[data-ecran=rechercher],[data-ecran=avis],[data-ecran=envies],[data-ecran=ensemble],[data-ecran=avoir],[data-ecran=amis]) main{padding-top:calc(var(--haut) + 4rem)}
+:is([data-ecran=accueil],[data-ecran=mesamis],[data-ecran=rechercher],[data-ecran=avis],[data-ecran=envies],[data-ecran=ensemble],[data-ecran=versus],[data-ecran=avoir],[data-ecran=amis]) main{padding-top:calc(var(--haut) + 4rem)}
 .avance{display:grid;grid-auto-flow:column;gap:.3rem}
 .avance i{height:4px;border-radius:2px;background:#ffffff33}
 .avance .fait{background:var(--rouge)}
@@ -451,6 +452,19 @@ html:has([data-ecran=decouvrir]){overscroll-behavior:none}
 .gestes svg{width:1.7rem;height:1.7rem;stroke-width:2.3}
 .gestes .droite svg{stroke:var(--ampoule)}.gestes .gauche svg{stroke:#ff6b73}.gestes .haut svg{stroke:var(--projecteur)}
 
+/* Versus */
+.duel{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:1.1rem;width:min(100%,34rem,calc((100dvh - 29rem)*1.4));min-width:min(100%,17rem);margin-inline:auto}
+.duel button{display:block;padding:0;background:none;text-align:center;line-height:1.2}
+.duel :is(img,.sans-image){display:block;width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:.55rem;margin-bottom:.5rem;background:#ffffff14;box-shadow:0 .8rem 1.6rem #0008}
+.duel strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.duel small{display:block;min-height:1.2em}
+.duel b{position:absolute;z-index:1;inset:0 0 auto;aspect-ratio:4/3;display:grid;place-items:center;pointer-events:none}.duel b i{display:grid;place-items:center;width:3.2rem;height:3.2rem;border-radius:50%;background:var(--rouge);font:400 1.5rem/1 var(--titre)}
+[data-ecran=versus] #volet{justify-items:center;text-align:center;gap:1.1rem}
+[data-ecran=versus] .choix{justify-content:center}
+#versus{justify-self:start;margin:.2rem 0 .8rem}
+.precision{width:min(100%,24rem)}
+.precision i{display:block;height:.4rem;margin-top:.4rem;border-radius:1rem;background:linear-gradient(90deg,var(--ampoule) calc(var(--fait)*100%),#ffffff24 0)}
+
 /* Accueil : des affiches qui se cochent */
 #vide{display:grid;gap:.8rem;justify-items:start}
 .mes-amis{max-width:34rem}
@@ -503,8 +517,8 @@ div.mes-amis{display:grid;gap:2rem}
   :is([data-ecran=avis],[data-ecran=avoir]) #toile{display:block}
   :is([data-ecran=avis],[data-ecran=avoir]) main{padding-top:0}
   .question h2{font-size:3.6rem}
-  :is([data-ecran=envies],[data-ecran=ensemble],[data-ecran=amis],[data-ecran=rechercher],[data-ecran=accueil],[data-ecran=mesamis]) main{grid-column:2/-1;padding:5rem 2rem 3rem}
-  :is([data-ecran=envies],[data-ecran=ensemble],[data-ecran=amis],[data-ecran=rechercher],[data-ecran=accueil],[data-ecran=mesamis]) #volet{padding:0;max-width:76rem}
+  :is([data-ecran=envies],[data-ecran=ensemble],[data-ecran=versus],[data-ecran=amis],[data-ecran=rechercher],[data-ecran=accueil],[data-ecran=mesamis]) main{grid-column:2/-1;padding:5rem 2rem 3rem}
+  :is([data-ecran=envies],[data-ecran=ensemble],[data-ecran=versus],[data-ecran=amis],[data-ecran=rechercher],[data-ecran=accueil],[data-ecran=mesamis]) #volet{padding:0;max-width:76rem}
   .affiches{grid-template-columns:repeat(auto-fill,minmax(8.5rem,1fr));gap:1.4rem 1rem}
   .rayons{flex-wrap:wrap}
   .barre{bottom:1.2rem;justify-content:start}

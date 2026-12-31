@@ -95,7 +95,7 @@ async function envoyerOrdre() {
   envoiEnCours = true;
   let type;
   try {
-    dire("Enregistrement…", true);
+    if (ici.vue !== VERSUS) dire("Enregistrement…", true); // pas de message à chaque duel
     while (aRanger.size) {
       [type] = aRanger;
       aRanger.delete(type);
@@ -104,7 +104,7 @@ async function envoyerOrdre() {
       epuisees.delete(type);
       trios.clear();
     }
-    dire("Enregistré ✓");
+    if (ici.vue !== VERSUS) dire("Enregistré ✓");
     if (ici.vue === DECOUVRIR && !ici.ecran) chargerConseils(ici.type);
   } catch (e) {
     console.error(e);
@@ -116,8 +116,8 @@ async function envoyerOrdre() {
 
 // --- Navigation : une vue, et parfois un écran ouvert par-dessus ---
 
-const [CLASSEMENT, A_VOIR, ENSEMBLE, DECOUVRIR, AMIS] = ["Classement", "À voir", "Quoi regarder", "À découvrir", "Amis"];
-const VUES = { [CLASSEMENT]: "classement", [A_VOIR]: "avoir", [ENSEMBLE]: "ensemble", [DECOUVRIR]: "decouvrir", [AMIS]: "amis" }; // nom dans style.css et icône
+const [CLASSEMENT, VERSUS, A_VOIR, ENSEMBLE, DECOUVRIR, AMIS] = ["Classement", "Versus", "À voir", "Quoi regarder", "À découvrir", "Amis"];
+const VUES = { [CLASSEMENT]: "classement", [VERSUS]: "versus", [A_VOIR]: "avoir", [ENSEMBLE]: "ensemble", [DECOUVRIR]: "decouvrir", [AMIS]: "amis" }; // nom dans style.css et icône
 const [FICHE, AVIS, ENVIES, PROPOSEE, AMI, RECHERCHER, PROFIL, ACCUEIL, MES_AMIS] = ["fiche", "avis", "envies", "proposee", "ami", "rechercher", "profil", "accueil", "mesamis"];
 const ici = { vue: CLASSEMENT, type: TYPES[0], ecran: null, id: null, proposee: null, ami: null }; // ami : membre dont la page est ouverte
 const calme = matchMedia("(prefers-reduced-motion:reduce)");
@@ -161,6 +161,7 @@ function montrer(y, direct = false) {
 }
 
 const ICONES = {
+  versus: '<rect x="2.500" y="4" width="7.500" height="11" rx="1.200"/><rect x="14" y="9" width="7.500" height="11" rx="1.200"/><path d="M14 4.500 10 19.500"/>',
   classement: '<path d="M4 20V11h5v9M9.5 20V4h5v16M15 20v-6h5v6"/>', decouvrir: '<rect x="8" y="3.5" width="11" height="15" rx="1.5"/><path d="M5 7.5v11A2 2 0 0 0 7 20.500h8"/>',
   avoir: '<path d="M3 6.500h18v3.700a1.800 1.800 0 0 0 0 3.600v3.700H3v-3.700a1.800 1.800 0 0 0 0-3.600zM15 9v1.200M15 13.800V15"/>',
   amis: '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c0-3.900 2.900-6 6.500-6s6.500 2.100 6.500 6M15.500 4.900a3.500 3.500 0 0 1 0 6.200M18 14.700c2.200.8 3.500 2.600 3.500 5.300"/>',
@@ -203,6 +204,7 @@ function afficher() {
   else if (ecran === MES_AMIS) $("volet").replaceChildren(...vueMesAmis());
   else if (ecran === ACCUEIL) $("volet").replaceChildren(...vueAccueil());
   else if (vue === AMIS) $("volet").replaceChildren(...vueAmis());
+  else if (vue === VERSUS) $("volet").replaceChildren(...vueVersus());
   else if (vue === A_VOIR) $("volet").replaceChildren(...vueAVoir());
   else if (vue === ENSEMBLE) {
     $("volet").replaceChildren(...vueEnsemble());
@@ -216,7 +218,7 @@ function afficher() {
   }
   else if (ecran === AMI) projeterAmi();
   else if (ecran === PROFIL) projeterProfil();
-  else if ([ENVIES, RECHERCHER, ACCUEIL, MES_AMIS].includes(ecran) || (!ecran && [AMIS, ENSEMBLE].includes(vue))) eclairer(null);
+  else if ([ENVIES, RECHERCHER, ACCUEIL, MES_AMIS].includes(ecran) || (!ecran && [AMIS, ENSEMBLE, VERSUS].includes(vue))) eclairer(null);
   else if (vue === A_VOIR && !o) enSalle ? projeterOeuvre(enSalle) : projeter({});
   else projeterOeuvre(o ?? oeuvres.get(classes(type)[0]?.oeuvre));
 }
@@ -331,6 +333,144 @@ function projeterOeuvre(o) {
   const f = fiche(o.id), place = avis.get(o.id)?.place;
   projeter(f, ...(place ? [el("p", { className: "numero" }, el("b", {}, `N° ${place}`), ` ${parmi(o.type, "dans tes")}`)] : []), el("h2", {}, o.titre.replace(/ \(saga\)$/, "")), el("p", {}, generique(f)));
 }
+
+// --- Versus : deux affiches, laquelle est la meilleure ? Le classement se fait tout seul (versus.sql) ---
+// Un titre à placer rencontre celui du milieu, puis celui du milieu de la moitié qui reste : 7 duels suffisent parmi 100 titres.
+// Ensuite, on vérifie les voisins du classement. Si celui du dessous gagne, il remonte de la même façon.
+
+const versus = { duel: null, cle: "", monte: null, passes: new Set(), retour: null, occupe: false }; // `monte` : titre qui vient de battre mieux classé que lui
+const bat = (x, y) => !!avis.get(x)?.duels?.includes(y);
+const paire = (x, y) => [x, y].sort((a, b) => a - b).join("/");
+const ecarte = (x, y) => versus.passes.has(paire(x, y));
+/** Où `x` peut encore aller dans `ordre`, avant la place `fin` : de `bas` à `haut`. */
+function bornes(x, ordre, fin = ordre.length) {
+  const premier = ordre.findIndex((y) => bat(x, y)), haut = premier < 0 ? fin : Math.min(premier, fin);
+  let bas = haut;
+  while (bas > 0 && !bat(ordre[bas - 1], x)) bas--;
+  return [bas, haut];
+}
+/** Le duel suivant, ou la place trouvée d'un titre : { x, y, reste } ou { x, place }. Rien : tout est vérifié. */
+function deciderDuel(type) {
+  const ordre = classes(type).map((a) => a.oeuvre), file = enAttente(type).map((a) => a.oeuvre);
+  const chercherPlace = (x, autres, fin) => {
+    const [bas, haut] = bornes(x, autres, fin), milieu = (bas + haut) >> 1;
+    const possibles = autres.slice(bas, haut).map((_, i) => bas + i).filter((i) => !ecarte(x, autres[i])).sort((a, b) => Math.abs(a - milieu) - Math.abs(b - milieu));
+    return possibles.length ? { x, y: autres[possibles[0]], reste: Math.ceil(Math.log2(haut - bas + 1)) } : { x, place: milieu };
+  };
+  const rang = ordre.indexOf(versus.monte);
+  if (rang > 0) {
+    const suite = chercherPlace(versus.monte, ordre.filter((id) => id !== versus.monte), rang);
+    if (suite.y) return suite;
+  }
+  versus.monte = null;
+  if (file.length && ordre.length) return chercherPlace(file[0], ordre);
+  if (file.length > 1) return { x: file[0], y: file[1], reste: 1 };
+  const aVerifier = ordre.slice(1).map((y, i) => [ordre[i], y]).filter(([x, y]) => !bat(x, y) && !bat(y, x) && !ecarte(x, y)).slice(0, 8); // le haut du classement d'abord
+  const neufs = aVerifier.filter((p) => !p.some((id) => versus.derniers?.includes(id)));
+  const choix = neufs.length ? neufs : aVerifier;
+  const [x, y] = choix[Math.floor(Math.random() * choix.length)] ?? [];
+  return x && { x, y };
+}
+/** Part des voisins du classement départagés par un duel, en pour cent. */
+function precision(type) {
+  const ordre = classes(type).map((a) => a.oeuvre), total = ordre.length + enAttente(type).length - 1;
+  return total < 1 ? 0 : Math.floor((100 * ordre.slice(1).filter((y, i) => bat(ordre[i], y) || bat(y, ordre[i])).length) / total);
+}
+function rangerVersus(type, ids) {
+  const avant = aDemander;
+  ranger(type, ids);
+  aDemander = avant; // pas de question sur chaque titre placé
+}
+const garderDuels = (ids) => (travaux = travaux.then(async () => {
+  try {
+    for (const id of ids) if (avis.has(id)) lire(await base.from("avis").update({ duels: avis.get(id).duels }).eq("membre", moi).eq("oeuvre", id));
+  } catch (e) {
+    console.error(e); // la place, elle, est enregistrée à part
+  }
+}));
+function gagner(type, x, y) {
+  const ordre = classes(type).map((a) => a.oeuvre);
+  versus.retour = { type, ordre, duels: [x, y].map((id) => [id, avis.get(id).duels ?? []]), monte: versus.monte, texte: `${oeuvres.get(x).titre} devant ${oeuvres.get(y).titre}` };
+  avis.get(x).duels = [...new Set([...(avis.get(x).duels ?? []), y])];
+  avis.get(y).duels = (avis.get(y).duels ?? []).filter((id) => id !== x);
+  garderDuels([x, y]);
+  versus.derniers = [x, y];
+  versus.duel = null;
+  const rx = ordre.indexOf(x), ry = ordre.indexOf(y);
+  if (!ordre.length) return rangerVersus(type, [x, y]);
+  if (rx > ry && ry >= 0) {
+    versus.monte = x;
+    return rangerVersus(type, ordre.filter((id) => id !== x).toSpliced(ry, 0, x));
+  }
+  afficher();
+}
+async function annulerDuel() {
+  const { type, ordre, duels, monte } = versus.retour;
+  Object.assign(versus, { retour: null, duel: null, monte, occupe: true });
+  for (const [id, liste] of duels) if (avis.has(id)) avis.get(id).duels = liste;
+  garderDuels(duels.map(([id]) => id));
+  const places = classes(type).map((a) => a.oeuvre).filter((id) => !ordre.includes(id));
+  for (const id of places) avis.get(id).place = null;
+  for (let i = 0; envoiEnCours && i < 50; i++) await new Promise((r) => setTimeout(r, 100)); // l'ordre d'avant part peut-être encore
+  try {
+    if (places.length) lire(await base.from("avis").update({ place: null }).eq("membre", moi).in("oeuvre", places));
+  } catch (e) {
+    console.error(e);
+    dire(ECHEC, true);
+  }
+  versus.occupe = false;
+  ordre.length ? rangerVersus(type, ordre.filter((id) => avis.has(id))) : afficher();
+}
+/** Le gagnant grandit, le perdant tombe, puis le duel suivant arrive. */
+async function choisirDuel(gagnant) {
+  const { duel } = versus, cartes = [...document.querySelectorAll(".duel button")];
+  if (!duel || versus.occupe || cartes.length < 2) return;
+  versus.occupe = true;
+  const type = ici.type, perdant = gagnant === duel.x ? duel.y : duel.x, sens = duel.x === gagnant ? 1 : -1;
+  if (navigator.vibrate) navigator.vibrate(12);
+  if (!calme.matches) await Promise.all(cartes.map((c) => c.animate(+c.dataset.id === gagnant ? [{ scale: 1 }, { scale: 1.07 }, { scale: 1.04 }]
+    : [{}, { translate: `${sens * 1.5}rem 5rem`, rotate: `${sens * 14}deg`, opacity: 0 }], { duration: 360, easing: "cubic-bezier(.4,0,.6,1)", fill: "forwards" }).finished.catch(() => {})));
+  versus.occupe = false;
+  if (avis.has(gagnant) && avis.has(perdant)) gagner(type, gagnant, perdant);
+  if (ici.vue === VERSUS && !ici.ecran) document.querySelector(".duel button")?.focus({ preventScroll: true });
+}
+function vueVersus() {
+  const { type } = ici, ids = [...classes(type), null, ...enAttente(type)].map((a) => a?.oeuvre), cle = type + ids.join();
+  if (!versus.duel || versus.cle !== cle) {
+    const d = deciderDuel(type);
+    if (d?.place !== undefined) { // sa place est trouvée
+      queueMicrotask(() => ici.vue === VERSUS && avis.get(d.x)?.place === null && rangerVersus(type, classes(type).map((a) => a.oeuvre).toSpliced(d.place, 0, d.x)));
+      return [];
+    }
+    if (d && Math.random() < 0.5) Object.assign(d, { x: d.y, y: d.x, aPlacer: d.x });
+    Object.assign(versus, { duel: d ? { aPlacer: d.x, ...d, neuf: true } : null, cle });
+  }
+  const { duel, retour } = versus, total = ids.length - 1, sur = precision(type);
+  const bouton = (texte, action, className = "") => el("button", { className, onclick: action }, texte);
+  const jauge = total > 1 ? [el("div", { className: "precision" }, el("p", {}, "Classement précis à ", el("strong", {}, `${sur} %`)), el("i", { role: "presentation" }))] : [];
+  jauge[0]?.lastChild.style.setProperty("--fait", sur / 100);
+  const defaire = retour?.type === type ? [bouton("Annuler le dernier choix", () => versus.occupe || annulerDuel(), "lien")] : [];
+  if (!duel) return [el("h2", {}, total < 2 ? "Versus" : sur === 100 ? "Tout est départagé" : "Plus de duel pour l'instant"),
+    el("p", {}, total < 2 ? "Il faut au moins deux titres de cette catégorie pour lancer un duel." : "Ajoute des titres : quelques duels suffiront pour leur trouver une place."), ...jauge,
+    el("div", { className: "choix" }, bouton("Ajouter des titres déjà vus", () => { accueil.type = type; aller({ ecran: ACCUEIL }); }, "fort"), ...(total < 2 ? [] : [bouton("Voir mon classement", () => aller({ vue: CLASSEMENT }))])), ...defaire];
+  const carte = (id) => {
+    const o = oeuvres.get(id), b = el("button", { "aria-label": `Je préfère ${o.titre}`, onclick: () => choisirDuel(id) }, photo(fiche(id).affiche, 342), el("strong", {}, o.titre.replace(/ \(saga\)$/, "")), el("small", {}, [/\(saga\)$/.test(o.titre) ? "Saga" : fiche(id).annee].filter(Boolean).join()));
+    b.dataset.id = id;
+    return b;
+  };
+  const cartes = [carte(duel.x), carte(duel.y)];
+  if (duel.neuf && !calme.matches) cartes.forEach((c, i) => c.animate([{ opacity: 0, translate: `${i ? 3 : -3}rem 0` }, { opacity: 1, translate: "0 0" }], { duration: 320, easing: "cubic-bezier(.2,.8,.2,1)" }));
+  duel.neuf = false;
+  return [el("h2", {}, "Lequel préfères-tu ?"), el("div", { className: "duel" }, cartes[0], el("b", { "aria-hidden": "true" }, el("i", {}, "VS")), cartes[1]),
+    el("p", { className: "petit", role: "status" }, duel.reste ? `Encore ${duel.reste === 1 ? "un duel" : `${duel.reste} duels environ`} pour placer « ${oeuvres.get(duel.aPlacer).titre} ».` : "On vérifie l'ordre de ton classement."),
+    bouton("Je ne sais pas", () => { if (versus.occupe) return; versus.passes.add(paire(duel.x, duel.y)); versus.duel = null; afficher(); }), ...jauge, ...defaire];
+}
+addEventListener("keydown", (e) => {
+  const i = ["ArrowLeft", "ArrowRight"].indexOf(e.key);
+  if (i < 0 || ici.vue !== VERSUS || ici.ecran || $("appli").hidden || e.repeat || e.ctrlKey || e.metaKey || e.altKey || !versus.duel || document.querySelector("dialog[open]")) return;
+  e.preventDefault();
+  choisirDuel([versus.duel.x, versus.duel.y][i]);
+});
 
 // --- Où regarder : plateformes en France et fiches, remplies par la fonction serveur plateformes.js ---
 
@@ -2800,6 +2940,7 @@ $("verification").onsubmit = async (evenement) => {
   else if (error.code === "otp_expired") info("Code faux ou expiré. Vérifie-le ou demandes-en un nouveau.");
   else info("Vérification impossible. Vérifie ta connexion et réessaie.");
 };
+$("versus").onclick = () => aller({ vue: VERSUS });
 $("connus").onclick = () => { accueil.type = ici.type; aller({ ecran: ACCUEIL }); };
 $("voir-passe").onchange = (e) => ($("nouveau-passe").type = e.target.checked ? "text" : "password");
 /** Renvoie un message si la base refuse, rien si c'est bon. */
@@ -2997,6 +3138,7 @@ async function entrer(id) {
   suivi = false;
   brouillons.clear();
   aRanger.clear();
+  Object.assign(versus, { duel: null, monte: null, passes: new Set(), retour: null, occupe: false });
   Object.assign(accueil, accueilVide());
   motInvitation = null;
   conseils.clear();
