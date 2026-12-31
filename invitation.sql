@@ -1,5 +1,5 @@
 -- Lien d'invitation de Seenly. À coller dans Supabase → SQL Editor.
--- Chaque lancement fabrique un nouveau lien et annule l'ancien.
+-- Chaque lancement fabrique un nouveau lien et annule l'ancien. Recoller ensuite google.sql, qui complète la règle d'inscription.
 create schema if not exists prive; -- schéma que l'API ne montre pas
 create table if not exists prive.invitation (mot text not null);
 alter table prive.invitation enable row level security;

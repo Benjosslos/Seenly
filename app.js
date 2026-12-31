@@ -34,7 +34,9 @@ const lire = ({ data, error }) => {
 };
 
 const refusEntree = new URLSearchParams(location.hash.slice(1)).get("error_code") ?? new URLSearchParams(location.search).get("error_code"); // à lire avant que Supabase ne nettoie l'adresse
-const INVITATION = new URLSearchParams(location.search).get("invitation"); // mot secret, vérifié par invitation.sql
+const INVITE = "seenly-invitation"; // retenu le temps d'aller chez Google, dont on revient sans le mot dans l'adresse
+if (new URLSearchParams(location.search).get("invitation")) sessionStorage.setItem(INVITE, new URLSearchParams(location.search).get("invitation"));
+const INVITATION = sessionStorage.getItem(INVITE); // mot secret, vérifié par invitation.sql
 /** « Rester connecté » : la connexion est gardée sur l'appareil. Sinon, elle s'oublie quand on ferme Seenly. */
 const RESTER = "seenly-rester";
 const coffre = {
@@ -2689,9 +2691,10 @@ $("autre-adresse").onclick = () => {
   info("");
   $("email").focus();
 };
-/** Le bouton Google ne s'affiche que s'il est réglé dans Supabase. Un nouveau s'inscrit d'abord avec son invitation. */
+/** Le bouton Google ne s'affiche que s'il est réglé dans Supabase. */
 async function proposerGoogle() {
-  if (INVITATION || !base || !$("google").hidden) return;
+  if (!base || !$("google").hidden) return;
+  if (INVITATION) $("connexion").querySelector(".champ").before($("google"));
   try {
     const reglages = await (await fetch(`${ADRESSE}/auth/v1/settings`, { headers: { apikey: CLE } })).json();
     $("google").hidden = !reglages.external?.google;
@@ -2703,6 +2706,14 @@ $("google").onclick = async () => {
   localStorage.setItem(RESTER, $("rester").checked ? "oui" : "non");
   $("google").disabled = true;
   info("Ouverture de Google…");
+  if (INVITATION) { // Google ne transmet pas l'invitation : la montrer à la base avant de partir (google.sql)
+    const { data, error } = await base.rpc("ouvrir_passage", { p_mot: INVITATION });
+    if (error || !data) {
+      if (error) console.error(error);
+      $("google").disabled = false;
+      return info(error ? "Google ne répond pas. Réessaie, ou tape ton adresse e-mail." : "Ce lien d'invitation n'est plus valable. Demande le nouveau à la personne qui t'invite.");
+    }
+  }
   const { error } = await base.auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: "select_account" } } });
   if (!error) return; // la page part chez Google
   console.error(error);
@@ -2800,7 +2811,7 @@ $("bienvenue").onsubmit = async (evenement) => {
   bouton.disabled = true;
   info("Enregistrement…");
   try {
-    const refus = await changerPasse($("nouveau-passe").value);
+    const refus = $("nouveau-passe").required && await changerPasse($("nouveau-passe").value);
     if (refus) return info(refus);
     const pris = await garderPseudo(pseudo.value.trim());
     if (pris) return info(pris), pseudo.focus();
@@ -3011,12 +3022,14 @@ async function entrer(id) {
   if (id === null) {
     proposerGoogle();
     info(attendu ? `Code envoyé à ${attendu}. Regarde aussi dans les spams.` : refusEntree?.startsWith("otp") ? "Ce lien a expiré ou a déjà servi. Demandes-en un nouveau."
-      : refusEntree ? "Google n'a pas pu te connecter. Pas encore de compte ? Ouvre d'abord le lien d'invitation d'un ami, puis choisis la même adresse chez Google." : INVITATION ? "Bienvenue ! Tape ton adresse e-mail pour créer ton compte." : "");
+      : refusEntree ? (INVITATION ? "Google n'a pas pu créer ton compte. Réessaie, ou tape ton adresse e-mail pour recevoir un code." : "Cette adresse Google n'a pas encore de compte. Pour t'inscrire, ouvre le lien d'invitation reçu d'un ami et touche « Continuer avec Google ».")
+      : INVITATION ? "Bienvenue ! Continue avec Google, ou tape ton adresse e-mail pour recevoir un code." : "");
     return leverEntree();
   }
   try {
     info("Ouverture…");
-    const [membre, identite] = await Promise.all([base.from("membres").select("pseudo").eq("id", id).maybeSingle().then(lire), base.from("identites").select().eq("membre", id).maybeSingle()]);
+    const [membre, identite, session] = await Promise.all([base.from("membres").select("pseudo").eq("id", id).maybeSingle().then(lire), base.from("identites").select().eq("membre", id).maybeSingle(), base.auth.getSession()]);
+    if (membre) sessionStorage.removeItem(INVITE);
     if (identite.data) identites.set(id, identite.data);
     monPseudo = membre?.pseudo;
     if (membre && choisirPasse && (identite.data || identite.error)) {
@@ -3031,7 +3044,10 @@ async function entrer(id) {
       return await ouvrir();
     }
     info("");
-    $("presentation").textContent = membre ? `${membre.pseudo}, il manque ton nom et un mot de passe. C'est demandé une seule fois.` : "Dernière étape avant tes films et séries.";
+    const parGoogle = !!session.data.session?.user.app_metadata?.providers?.includes("google"); // pas besoin d'un mot de passe de plus
+    $("nouveau-passe").required = !parGoogle;
+    $("nouveau-passe").closest("label").hidden = $("voir-passe").closest("label").hidden = parGoogle;
+    $("presentation").textContent = membre ? `${membre.pseudo}, il manque ton nom${parGoogle ? "" : " et un mot de passe"}. C'est demandé une seule fois.` : "Dernière étape avant tes films et séries.";
     $("pseudo").value = membre?.pseudo ?? "";
     $("bienvenue").hidden = false;
   } catch (e) {
