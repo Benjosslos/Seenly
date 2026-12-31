@@ -1,7 +1,7 @@
 // Lancer : node --test
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chiffrer, decrire, lireOffres, noter, partager, servir } from "./plateformes.js";
+import { chiffrer, decrire, lireOffres, noter, partager, servir, varier } from "./plateformes.js";
 
 Object.assign(process.env, { SUPABASE_URL: "https://base", SUPABASE_SECRET_KEYS: '{"default":"cle-secrete"}', TMDB_TOKEN: "jeton" });
 const demander = (corps) => servir(new Request("https://f", { method: "POST", headers: { apikey: "publique", Authorization: "Bearer membre" }, body: JSON.stringify(corps) }));
@@ -71,6 +71,50 @@ test("conseils : classe par goûts, qualité et réalisateur, sans ce qui est re
   assert.deepEqual([liste[0].proche, liste[1].auteur], [["Préféré", "Moins aimé"], ["Nolan, comme Préféré"]]);
 });
 
+test("conseils : ce qui ressemble aux refus recule, sauf dans un genre adoré", () => {
+  const film = (id, genre) => ({ id, media_type: "movie", genre_ids: [genre], vote_average: 8, vote_count: 9000, title: `F${id}` });
+  const sources = [{ titre: "A", poids: [0.25], genres: [18, 35], proches: [film(1, 27), film(2, 18), film(3, 18)], deLui: [] }];
+  const rejets = (genre, proches = []) => Array.from({ length: 5 }, () => ({ genres: [genre], proches }));
+  const ordre = (r) => noter(sources, [], () => false, r).map((c) => c.r.id);
+  const note = (r, id) => noter(sources, [], () => false, r).find((c) => c.r.id === id).note;
+  assert(note(rejets(27), 1) < note([], 1) / 2); // l'horreur, toujours refusée
+  assert.equal(note(rejets(18), 2), note([], 2)); // le drame, refusé mais adoré
+  assert.equal(note(rejets(27), 2), note([], 2));
+  assert.deepEqual(ordre([]).slice(0, 2), [2, 3]);
+  assert.deepEqual(ordre([{ genres: [18], proches: [film(2, 18)] }]).slice(0, 2), [3, 2]); // proche d'un seul abandon
+});
+
+test("conseils : trois titres de sources différentes quand c'est possible", () => {
+  const liste = ["A", "A", "A", "B", "C", "A"].map((source, i) => ({ i, source }));
+  assert.deepEqual(varier(liste).map((x) => x.i), [0, 3, 4, 1, 2, 5]);
+  assert.deepEqual(varier([{ source: "A" }, { source: "A" }]).length, 2);
+});
+
+test("conseils : goûts simulés, sans titre abandonné ni bas de classement comme modèle", async (t) => {
+  const session = `Bearer x.${btoa('{"sub":"moi"}')}.y`;
+  const r = (id, genre) => ({ id, title: `Titre${id}`, media_type: "movie", genre_ids: [genre], vote_average: 8, vote_count: 9000 });
+  const fiche = (id, genre, proches = []) => ({ title: `Titre${id}`, release_date: "2000-01-01", genres: [{ id: genre, name: `G${genre}` }], overview: "", poster_path: null, ...FR("Netflix"), credits: { crew: [], cast: [] }, recommendations: { results: proches } });
+  // 1 à 10 classés (science-fiction en haut, comédie en bas), 3 abandonné ; 20 à 24 refusés (horreur).
+  const vu = (id, plus) => ({ oeuvres: { titre: `Vu${id}`, type: "Films", plateformes: { genre: "movie", tmdb: id } }, ...plus });
+  const fiches = {};
+  for (let i = 1; i <= 10; i++) fiches[i] = fiche(i, i <= 5 ? 878 : 35, [r(100 + i, i <= 5 ? 878 : 35), r(200 + i, 27), r(20, 27)]);
+  for (let i = 20; i <= 24; i++) fiches[i] = fiche(i, 27);
+  for (let i = 100; i <= 210; i++) fiches[i] = fiche(i, i > 200 ? 27 : 878);
+  const appels = reseau(t, {
+    "https://base/rest/v1/avis": Array.from({ length: 10 }, (_, i) => vu(i + 1, { place: i + 1, revoir: i === 2 ? "Abandonné" : null })),
+    "https://base/rest/v1/envies": [20, 21, 22, 23, 24].map((id) => vu(id, { refus: true })),
+    ...Object.fromEntries(Object.entries(fiches).map(([id, f]) => [`https://api.themoviedb.org/3/movie/${id}?`, f])),
+    "https://api.themoviedb.org/3/discover": { results: [] },
+  });
+  const recus = await (await servir(new Request("https://f", { method: "POST", headers: { apikey: "publique", Authorization: session }, body: '{"conseils":"Films"}' }))).json();
+  const ids = recus.map((c) => +c.tmdb.split("/")[1]);
+  assert.deepEqual(ids.slice(0, 3).map((id) => id < 200), [true, true, true]); // la science-fiction d'abord, pas l'horreur
+  assert(!ids.includes(103) && !ids.includes(20)); // ni le voisin de l'abandon, ni un refus
+  assert(ids.every((id) => ![107, 108, 109, 110].includes(id))); // rien d'après le bas du classement
+  assert(!recus.some((c) => "source" in c));
+  assert(appels.length > 0);
+});
+
 test("conseils : réservés à un membre, lus à son nom, sans saga ni suite déjà vues", async (t) => {
   const session = `Bearer x.${btoa('{"sub":"moi"}')}.y`;
   const demanderConseils = (Authorization) => servir(new Request("https://f", { method: "POST", headers: { apikey: "publique", ...(Authorization && { Authorization }) }, body: '{"conseils":"Films","sauf":["movie/12"]}' }));
@@ -99,7 +143,7 @@ test("conseils : réservés à un membre, lus à son nom, sans saga ni suite dé
     assert.match(lecture.url, /membre=(eq\.moi|in\.\(moi\))$/);
     assert.equal(lecture.headers.Authorization, session);
   }
-  assert.match(appels[0].url, /avis\?select=place,oeuvres/); // le classement seul, sans les réponses au questionnaire
+  assert.match(appels[0].url, /avis\?select=place,revoir,oeuvres/); // le classement et les abandons, sans le reste du questionnaire
   assert(!appels.some((a) => /movie\/5\?/.test(a.url)));
 });
 
@@ -202,7 +246,7 @@ test("à plusieurs : classements réunis, rien de déjà vu par l'un ou l'autre"
   assert.equal(appels.length, 0);
   const titres = await (await ensemble([ami])).json();
   assert.deepEqual(titres.map((c) => [c.titre, c.pour]), [["Zodiac", { moi: "Alien", [ami]: "Seven" }]]);
-  assert.match(appels[0].url, new RegExp(`select=membre,place,.*&membre=in\\.\\(moi,${ami}\\)$`));
+  assert.match(appels[0].url, new RegExp(`select=membre,place,revoir,.*&membre=in\\.\\(moi,${ami}\\)$`));
   assert.match(appels[1].url, /membre=eq\.moi&refus=is\.true$/);
 });
 
