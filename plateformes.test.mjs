@@ -1,7 +1,7 @@
 // Lancer : node --test
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decrire, lireOffres, noter, partager, servir } from "./plateformes.js";
+import { chiffrer, decrire, lireOffres, noter, partager, servir } from "./plateformes.js";
 
 Object.assign(process.env, { SUPABASE_URL: "https://base", SUPABASE_SECRET_KEYS: '{"default":"cle-secrete"}', TMDB_TOKEN: "jeton" });
 const demander = (corps) => servir(new Request("https://f", { method: "POST", headers: { apikey: "publique", Authorization: "Bearer membre" }, body: JSON.stringify(corps) }));
@@ -233,4 +233,16 @@ test("fiche seule, et numéro choisi dans la recherche plutôt que le premier ti
   const lignes = await (await demander({ oeuvres: [1, 2], numeros: { 1: "movie/841", 2: "movie/999" } })).json();
   assert.deepEqual(lignes.map((l) => l.tmdb), [841, 22]); // un numéro déjà connu ne change pas
   assert(!appels.some((a) => a.url.includes("search/")));
+});
+
+test("notifications : message chiffré comme dans l'exemple de la norme (RFC 8291)", async () => {
+  const { subtle } = crypto, P256 = { name: "ECDH", namedCurve: "P-256" };
+  const publique = "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8";
+  const brute = Buffer.from(publique, "base64url"), b64 = (b) => Buffer.from(b).toString("base64url");
+  const jwk = { kty: "EC", crv: "P-256", x: b64(brute.subarray(1, 33)), y: b64(brute.subarray(33)), d: "yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw", ext: true };
+  const paire = { publicKey: await subtle.importKey("raw", brute, P256, true, []), privateKey: await subtle.importKey("jwk", jwk, P256, false, ["deriveBits"]) };
+  const corps = await chiffrer("When I grow up, I want to be a watermelon",
+    { p256dh: "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4", auth: "BTBZMqHH6r4Tts7J_aSIgg" },
+    { paire, sel: new Uint8Array(Buffer.from("DGv6ra1nlYgDCS1FRnbzlw", "base64url")) });
+  assert.equal(b64(corps), "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN");
 });

@@ -103,7 +103,7 @@ export function decrire(f) {
     ],
     bande: bandesDe(f)[0] ?? null,
     ...(f.belongs_to_collection && { saga: { id: f.belongs_to_collection.id, nom: (f.belongs_to_collection.name ?? "").replace(/^(la )?saga\s+|\s*[-–:(]?\s*(la )?(saga|collection)\)?$/gi, "") } }),
-    ...(f.seasons ? suivreSerie(f) : { prochain: sortie > aujourdhui() ? { date: sortie, nom: f.title } : null }),
+    ...(f.seasons ? suivreSerie(f) : { prochain: sortie >= aujourdhui() ? { date: sortie, nom: f.title } : null }),
   };
 }
 
@@ -121,7 +121,7 @@ export async function lireOffres(genre, id, saga) {
   if (!saga || !recu.belongs_to_collection) return seul;
 
   const films = await filmsDe(recu.belongs_to_collection.id);
-  const attendu = films.find((f) => f.date > aujourdhui()), sortis = films.filter((f) => f.date <= aujourdhui());
+  const attendu = films.find((f) => f.date >= aujourdhui()), sortis = films.filter((f) => f.date <= aujourdhui());
   const recus = await Promise.all(sortis.map((f) => tmdb(`movie/${f.id}`, { append_to_response: "watch/providers" })));
   recus.forEach((f, i) => (sortis[i].minutes = f.runtime || null));
   return {
@@ -335,6 +335,7 @@ const CORS = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-retry-count, traceparent, tracestate, baggage",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+const MEMBRE = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/;
 const CLE = /^(movie|tv)\/\d{1,9}$/;
 const repondre = (corps, status = 200) => Response.json(corps, { status, headers: CORS });
 
@@ -350,12 +351,18 @@ const lireBase = (demande, chemin) =>
  * { saisons: ["1396/2"] } : renvoie les épisodes de ces saisons, dans le même ordre ; null si l'une d'elles manque.
  * { conseils: "Films", sauf: ["movie/27205"] } : renvoie les conseils du membre dans cette catégorie.
  * Avec en plus { avec: [membres] } : titres à regarder ensemble.
+ * { cle: true } : clé publique pour s'abonner aux notifications. { essai: true } : m'envoie une notification.
+ * { prevenir: { auteur, oeuvre } } : prévient cet ami de ma réaction. { sorties: jeton } : annonce les sorties du jour ; appelé chaque soir par notifications.sql.
  */
 export async function servir(demande) {
   if (demande.method === "OPTIONS") return repondre({});
-  const { oeuvres, numeros = {}, saisons, recherche, fiche, conseils, sauf = [], avec = [] } = (await demande.json().catch(() => null)) ?? {};
+  const { oeuvres, numeros = {}, saisons, recherche, fiche, conseils, sauf = [], avec = [], cle, essai, prevenir, sorties } = (await demande.json().catch(() => null)) ?? {};
   const saufValable = Array.isArray(sauf) && sauf.length <= 1000 && sauf.every((s) => CLE.test(s));
-  const avecValable = Array.isArray(avec) && avec.length <= 6 && avec.every((m) => /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/.test(m));
+  const avecValable = Array.isArray(avec) && avec.length <= 6 && avec.every((m) => MEMBRE.test(m));
+  if (typeof sorties === "string" && MEMBRE.test(sorties)) return servirSorties(sorties);
+  if (cle === true) return servirMembre(demande, async () => ({ cle: (await mesCles()).publique }));
+  if (essai === true) return servirReception(demande, async (membre) => [{ membre, titre: "C'est activé ✓", texte: "Tu seras prévenu ici.", lien: "avoir" }]);
+  if (MEMBRE.test(prevenir?.auteur) && Number.isSafeInteger(prevenir.oeuvre)) return servirReception(demande, (membre) => annoncerReaction(demande, membre, prevenir));
   if (Object.hasOwn(GENRES, conseils ?? "") && saufValable && avecValable) return servirConseils(demande, conseils, sauf, avec);
   if (Array.isArray(saisons) && saisons.length && saisons.length <= 20 && saisons.every((s) => /^\d{1,9}\/\d{1,4}$/.test(s))) return servirSaisons(demande, saisons);
   if (typeof recherche === "string" && recherche.trim().length > 1 && recherche.length <= 120) return servirMembre(demande, () => rechercher(recherche.trim()));
@@ -370,26 +377,34 @@ export async function servir(demande) {
     const bientot = Date.parse(p?.prochain) < Date.now() + SEMAINE; // une sortie approche ou vient d'avoir lieu : relire chaque jour
     return !(Date.parse(p?.maj) > Date.now() - (bientot ? JOUR : SEMAINE)) || (p.tmdb && p.v !== VERSION);
   });
+  const lignes = await relire(perimees, numeros);
+  return lignes ? repondre(lignes) : repondre({ erreur: "TMDB ou la base ne répond pas" }, 502);
+}
+
+/** Relit des fiches et les enregistre. Renvoie les lignes lues, ou null si rien n'a marché. */
+async function relire(perimees, numeros = {}) {
   const essais = await Promise.allSettled(perimees.map((o) => {
     const [genre, id] = Object.hasOwn(numeros, o.id) && !o.plateformes?.tmdb ? numeros[o.id].split("/") : [];
     return regarder(id ? { ...o, plateformes: { genre, tmdb: +id } } : o);
   }));
   const lignes = essais.filter((e) => e.status === "fulfilled").map((e) => e.value);
-  const rates = essais.filter((e) => e.status === "rejected").map((e) => e.reason);
-  for (const e of rates) console.error(e.message);
-  if (rates.length && !lignes.length) return repondre({ erreur: "TMDB ne répond pas" }, 502);
-  if (!lignes.length) return repondre([]);
+  for (const e of essais) if (e.status === "rejected") console.error(e.reason.message);
+  if (!lignes.length) return perimees.length ? null : [];
+  return (await ecrire("plateformes", lignes)) && lignes;
+}
 
-  const ecriture = await fetch(`${env("SUPABASE_URL")}/rest/v1/plateformes`, {
-    method: "POST",
-    headers: { apikey: JSON.parse(env("SUPABASE_SECRET_KEYS")).default, "Content-Type": "application/json", Prefer: "resolution=merge-duplicates" },
-    body: JSON.stringify(lignes),
-  });
-  if (!ecriture.ok) {
-    console.error(await ecriture.text());
-    return repondre({ erreur: "Écriture refusée" }, 500);
-  }
-  return repondre(lignes);
+/** Accès complet à la base, réservé à cette fonction. */
+const baseServeur = (chemin, options = {}) =>
+  fetch(`${env("SUPABASE_URL")}/rest/v1/${chemin}`, { ...options, headers: { apikey: JSON.parse(env("SUPABASE_SECRET_KEYS")).default, "Content-Type": "application/json", ...options.headers } });
+async function lireServeur(chemin, options) {
+  const r = await baseServeur(chemin, options);
+  if (!r.ok) throw new Error(`La base a répondu ${r.status} : ${await r.text()}`);
+  return r.json();
+}
+async function ecrire(table, lignes) {
+  const r = await baseServeur(table, { method: "POST", headers: { Prefer: "resolution=merge-duplicates" }, body: JSON.stringify(lignes) });
+  if (!r.ok) console.error(await r.text());
+  return r.ok;
 }
 
 /** Réservé aux membres : la base refuse les autres. */
@@ -409,14 +424,18 @@ async function servirSaisons(demande, saisons) {
   return lues.some(Boolean) ? repondre(lues) : repondre({ erreur: "TMDB ne répond pas" }, 502);
 }
 
-async function servirConseils(demande, type, sauf, avec) {
-  let membre;
+/** Numéro du membre, lu dans sa session. Une session falsifiée est refusée ensuite par la base : toujours la lire à son nom avant d'agir. */
+function membreDe(demande) {
   try {
-    // Numéro du membre, lu dans sa session. Une session falsifiée est refusée juste après par la base.
-    membre = JSON.parse(atob(demande.headers.get("Authorization").split(".")[1].replaceAll("-", "+").replaceAll("_", "/"))).sub;
+    return JSON.parse(atob(demande.headers.get("Authorization").split(".")[1].replaceAll("-", "+").replaceAll("_", "/"))).sub;
   } catch {
-    return repondre({ erreur: "Accès refusé" }, 401);
+    return null;
   }
+}
+
+async function servirConseils(demande, type, sauf, avec) {
+  const membre = membreDe(demande);
+  if (!membre) return repondre({ erreur: "Accès refusé" }, 401);
   const moi = encodeURIComponent(membre), oeuvre = "oeuvres(titre,type,plateformes(genre,tmdb))";
   const lectures = await Promise.all([
     lireBase(demande, `avis?select=${avec.length ? "membre," : ""}place,${oeuvre}&membre=in.(${[moi, ...avec]})`),
@@ -429,6 +448,115 @@ async function servirConseils(demande, type, sauf, avec) {
     console.error(e.message);
     return repondre({ erreur: "TMDB ne répond pas" }, 502);
   }
+}
+
+// --- Notifications : messages chiffrés pour chaque appareil (RFC 8291), signés par nos clés (RFC 8292) ---
+
+const octets = (texte) => new TextEncoder().encode(texte);
+const enBase64 = (tampon) => btoa(String.fromCharCode(...new Uint8Array(tampon))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+const deBase64 = (texte) => Uint8Array.from(atob(texte.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
+const coller = (...morceaux) => new Uint8Array(morceaux.flatMap((m) => [...new Uint8Array(m)]));
+const { subtle } = crypto;
+const P256 = { name: "ECDH", namedCurve: "P-256" }, SIGNATURE = { name: "ECDSA", namedCurve: "P-256" };
+
+/** Corps chiffré d'un message pour un appareil. `hasard` : seulement pour l'essai avec l'exemple de la norme. */
+export async function chiffrer(message, { p256dh, auth }, hasard) {
+  const paire = hasard?.paire ?? (await subtle.generateKey(P256, true, ["deriveBits"]));
+  const sel = hasard?.sel ?? crypto.getRandomValues(new Uint8Array(16));
+  const sienne = deBase64(p256dh), mienne = await subtle.exportKey("raw", paire.publicKey);
+  const deriver = async (ikm, salt, info, taille) =>
+    subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, await subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]), taille * 8);
+  const partage = await subtle.deriveBits({ name: "ECDH", public: await subtle.importKey("raw", sienne, P256, false, []) }, paire.privateKey, 256);
+  const ikm = await deriver(partage, deBase64(auth), coller(octets("WebPush: info\0"), sienne, mienne), 32);
+  const cle = await subtle.importKey("raw", await deriver(ikm, sel, octets("Content-Encoding: aes128gcm\0"), 16), "AES-GCM", false, ["encrypt"]);
+  const iv = await deriver(ikm, sel, octets("Content-Encoding: nonce\0"), 12);
+  const chiffre = await subtle.encrypt({ name: "AES-GCM", iv }, cle, coller(octets(message), [2]));
+  return coller(sel, [0, 0, 16, 0, 65], mienne, chiffre); // 4096 : taille d'un bloc, sur quatre octets ; 65 : taille de la clé
+}
+
+/** Clés d'envoi, créées au premier usage et gardées dans la base. */
+async function mesCles() {
+  const lireCles = async () => (await lireServeur("reglages?select=cles"))[0].cles;
+  let cles = await lireCles();
+  if (!cles) {
+    const { publicKey, privateKey } = await subtle.generateKey(SIGNATURE, true, ["sign", "verify"]);
+    const nouvelles = { publique: enBase64(await subtle.exportKey("raw", publicKey)), privee: await subtle.exportKey("jwk", privateKey) };
+    await baseServeur("reglages?cles=is.null", { method: "PATCH", body: JSON.stringify({ cles: nouvelles }) });
+    cles = await lireCles(); // celles d'un autre appel arrivé juste avant, peut-être
+  }
+  return cles;
+}
+
+/** `messages` : { membre, titre, texte, lien }. Part vers tous les appareils de chaque membre ; ceux qui n'existent plus sont oubliés. */
+async function envoyer(messages) {
+  if (!messages.length) return 0;
+  const appareils = await lireServeur(`abonnements?select=*&membre=in.(${[...new Set(messages.map((m) => m.membre))]})`);
+  if (!appareils.length) return 0;
+  const { publique, privee } = await mesCles();
+  const cle = await subtle.importKey("jwk", privee, SIGNATURE, false, ["sign"]);
+  const envois = messages.flatMap(({ membre, ...message }) => appareils.filter((a) => a.membre === membre).map(async (a) => {
+    const jeton = [{ typ: "JWT", alg: "ES256" }, { aud: new URL(a.endpoint).origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: "https://benjosslos.github.io/Seenly/" }].map((x) => enBase64(octets(JSON.stringify(x)))).join(".");
+    const signature = enBase64(await subtle.sign({ name: "ECDSA", hash: "SHA-256" }, cle, octets(jeton)));
+    const r = await fetch(a.endpoint, {
+      method: "POST", body: await chiffrer(JSON.stringify(message), a), signal: AbortSignal.timeout(10000),
+      headers: { Authorization: `vapid t=${jeton}.${signature}, k=${publique}`, "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "86400" },
+    });
+    if ([404, 410].includes(r.status)) await baseServeur(`abonnements?endpoint=eq.${encodeURIComponent(a.endpoint)}`, { method: "DELETE" });
+    else if (!r.ok) throw new Error(`Notification refusée (${r.status}) : ${await r.text()}`);
+    return r.ok;
+  }));
+  const fins = await Promise.allSettled(envois);
+  for (const f of fins) if (f.status === "rejected") console.error(f.reason.message);
+  return fins.filter((f) => f.value).length;
+}
+
+/** `preparer(membre)` renvoie les messages à envoyer. Réponse : { envoyees }. */
+async function servirReception(demande, preparer) {
+  const membre = membreDe(demande);
+  if (!membre) return repondre({ erreur: "Accès refusé" }, 401);
+  return servirMembre(demande, async () => ({ envoyees: await envoyer(await preparer(membre)) }));
+}
+
+/** Au plus deux notifications par ami et par titre : une pour le cœur, une pour la réponse. */
+async function annoncerReaction(demande, membre, { auteur, oeuvre }) {
+  const ici = `membre=eq.${encodeURIComponent(membre)}&auteur=eq.${auteur}&oeuvre=eq.${oeuvre}`;
+  const [reaction] = await (await lireBase(demande, `reactions?select=coeur,texte,qui:membres!reactions_membre_fkey(pseudo),oeuvres(titre)&${ici}`)).json();
+  const sorte = reaction?.texte ? "texte" : reaction?.coeur ? "coeur" : null;
+  if (!sorte) return [];
+  const aPrevenir = await lireServeur(`reactions?select=membre&${ici}&prevenu=not.in.(texte,${sorte})`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ prevenu: sorte }) });
+  const { qui, oeuvres, texte } = reaction;
+  return aPrevenir.map(() => ({ membre: auteur, lien: `fiche-${oeuvre}`, titre: `${qui.pseudo} ${texte ? "te répond" : "t'envoie un cœur"} : ${oeuvres.titre}`, texte: texte || "Touche pour voir sa réaction." }));
+}
+
+/** Annonce à chacun ce qui sort aujourd'hui dans ses titres, une seule fois. Relit d'abord les fiches les plus anciennes des titres qui ont une suite. */
+async function servirSorties(jeton) {
+  if ((await lireServeur("reglages?select=jeton"))[0].jeton !== jeton) return repondre({ erreur: "Accès refusé" }, 401);
+  const abonnes = new Set((await lireServeur("abonnements?select=membre")).map((a) => a.membre));
+  if (!abonnes.size) return repondre({ envoyees: 0 });
+  const anciennes = new Date(Date.now() - 20 * 3600 * 1000).toISOString(), jour = aujourdhui();
+  await relire(await lireServeur(`oeuvres?select=id,type,titre,plateformes!inner(genre,tmdb,maj)&plateformes.tmdb=not.is.null&plateformes.maj=lt.${anciennes}&plateformes.or=(fiche->>finie.eq.false,fiche->prochain->>date.not.is.null)&order=plateformes(maj)&limit=15`));
+
+  const sorties = await lireServeur(`plateformes?select=oeuvre,genre,prochain:fiche->prochain,dernier:fiche->dernier,oeuvres(titre)&or=(fiche->prochain->>date.eq.${jour},fiche->dernier->>date.eq.${jour})`);
+  if (!sorties.length) return repondre({ envoyees: 0 });
+  const [avis, envies, vus] = await Promise.all(["avis?select=membre,oeuvre,revoir", "envies?select=membre,oeuvre,refus", "progression?select=membre,oeuvre"].map((c) => lireServeur(`${c}&oeuvre=in.(${sorties.map((s) => s.oeuvre)})`)));
+  const suivies = [...abonnes].flatMap((membre) => sorties.filter(({ oeuvre, genre }) => {
+    const mien = (x) => x.membre === membre && x.oeuvre === oeuvre;
+    if (envies.find(mien)?.refus || avis.find(mien)?.revoir === "Abandonné") return false;
+    return avis.some(mien) || vus.some(mien) || (genre === "movie" && envies.some(mien)); // une série pas commencée ne dérange pas
+  }).map(({ oeuvre }) => ({ membre, oeuvre, jour })));
+  if (!suivies.length) return repondre({ envoyees: 0 });
+  const inedites = await lireServeur("annonces?select=membre,oeuvre", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(suivies) });
+  const nommer = ({ prochain, dernier, oeuvres }) => {
+    const e = prochain?.date === jour ? prochain : dernier;
+    return { titre: oeuvres.titre, quoi: e.saison ? `Saison ${e.saison}, épisode ${e.episode}` : e.nom === oeuvres.titre ? "Le film" : e.nom };
+  };
+  return repondre({ envoyees: await envoyer([...abonnes].flatMap((membre) => {
+    const siennes = sorties.filter((s) => inedites.some((i) => i.membre === membre && i.oeuvre === s.oeuvre));
+    if (!siennes.length) return [];
+    const noms = siennes.map(nommer);
+    return [siennes.length === 1 ? { membre, titre: noms[0].titre, texte: `${noms[0].quoi} sort aujourd'hui.`, lien: `fiche-${siennes[0].oeuvre}` }
+      : { membre, titre: `${siennes.length} sorties aujourd'hui`, texte: noms.map((n) => n.titre).join(", "), lien: "avoir" }];
+  })) });
 }
 
 globalThis.Deno?.serve(servir);

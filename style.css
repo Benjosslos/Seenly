@@ -271,6 +271,17 @@ time b{display:block;font:400 2.3rem/1 var(--titre);color:var(--toile)}
 .neuve small:first-of-type::before{margin-right:.4rem}
 #vues button{position:relative}
 #vues i{position:absolute;top:.45rem;left:calc(50% + .75rem)}
+/* Réactions, et proposition des notifications */
+.reactions{display:grid;gap:.35rem;margin-top:.45rem}
+.reactions p{font-size:.95rem;overflow-wrap:anywhere}
+.reactions div{display:flex;align-items:center;gap:.4rem;margin-left:-.6rem}
+.reactions :is(button,.coeur){display:inline-flex;align-items:center;gap:.35rem;min-height:2.75rem;padding:0 .6rem;background:none;color:var(--brume);font-weight:600;font-size:.92rem}
+.reactions svg{width:1.35rem;height:1.35rem}
+.reactions .coeur:is(span,[aria-pressed=true]) svg{fill:var(--rouge);stroke:var(--rouge)}
+.reactions .coeur[aria-pressed=true]{color:var(--toile)}
+#question form{display:grid;gap:.8rem}
+#question textarea{width:100%;resize:vertical}
+.invitation{display:grid;gap:.8rem;max-width:40rem;margin:0 0 1.8rem;padding:1.1rem;border-radius:.6rem;background:color-mix(in oklab,var(--velours) 45%,transparent)}
 .membres{display:grid;gap:1.9rem}
 .membres button{width:100%;padding:0;background:none;text-align:left;line-height:1.2}
 .membres strong{display:block;font:400 2.3rem/1 var(--titre)}

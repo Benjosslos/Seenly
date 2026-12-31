@@ -152,6 +152,7 @@ const ICONES = {
   loupe: '<circle cx="10.500" cy="10.500" r="6.500"/><path d="m15.500 15.500 5 5"/>', lecture: '<path d="M8 5.500v13l10.500-6.500z"/>',
   son: '<path d="M4 9.500v5h3.500l5 4v-13l-5 4zM16 9a4 4 0 0 1 0 6M18.500 6.500a7.500 7.500 0 0 1 0 11"/>', muet: '<path d="M4 9.500v5h3.500l5 4v-13l-5 4zM16.500 9.500l5 5M21.500 9.500l-5 5"/>',
   poignee: '<path d="M5 9h14M5 15h14"/>', crayon: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+  coeur: '<path d="M12 20S4 15 4 9.300A4.300 4.300 0 0 1 12 7a4.300 4.300 0 0 1 8 2.300C20 15 12 20 12 20z"/>',
   droite: '<path d="M12 5v14M5 12h14"/>', gauche: '<path d="m6 6 12 12M18 6 6 18"/>', haut: '<path d="m5 12.500 4.500 4.500L19 7.500"/>', bas: '<path d="M9 9.200a3.200 3.200 0 1 1 4.700 2.800c-1.100.6-1.700 1.200-1.700 2.500M12 18.500v.1"/>',
 };
 const icone = (nom) => el("span", { className: "icone", "aria-hidden": "true", innerHTML: `<svg viewBox="0 0 24 24">${ICONES[nom]}</svg>` });
@@ -405,7 +406,7 @@ document.body.append(el("dialog", { id: "bande", "aria-label": "Bande-annonce", 
 
 const souris = matchMedia("(hover:hover) and (pointer:fine)"); // pas au doigt : rien à survoler
 const YOUTUBE = "https://www.youtube-nocookie.com";
-const [REPOS_SOURIS, MASQUE, COMMANDES, SECOURS, PATIENCE, DUREE_EXTRAIT] = [350, 250, 4400, 2600, 15000, 25000]; // ms ; commandes : YouTube montre les siennes quatre secondes à chaque départ, au centre : on cadre à côté ; secours : montrer même sans signal de départ
+const [REPOS_SOURIS, MASQUE, COMMANDES, SECOURS, PATIENCE, DUREE_EXTRAIT] = [350, 250, 4400, 2600, 40000, 25000]; // ms ; commandes : YouTube montre les siennes quatre secondes à chaque départ, au centre : on cadre à côté ; secours : montrer un lecteur qui ne dit rien, ou parler de la pub ; patience : une pub dure souvent trente secondes
 let extrait = null; // { source : élément survolé, cadre : où joue la vidéo, minuteries, lecteur, cle, joue, lance }
 const DEBUT_EXTRAIT = 10; // secondes sautées : les logos des studios
 /** Réglages gardés sur cet appareil, et cases à cocher dans le compte. */
@@ -523,9 +524,12 @@ function attendreExtrait(source, cadre, trouver, preparer) {
       }, 2000));
     }
     if (cadre === $("toile")) noteExtrait.textContent = "L'extrait arrive…";
-    e.minuteries.push(setTimeout(montrerExtrait, SECOURS, e), setTimeout(() => {
+    e.minuteries.push(setTimeout(() => {
+      if (!e.lecteur.pret) montrerExtrait(e);
+      else if (!e.joue && cadre === $("toile")) noteExtrait.textContent = "L'extrait arrive, YouTube passe peut-être une pub avant…"; // l'affiche reste devant
+    }, SECOURS), setTimeout(() => {
       if (e.joue) return;
-      noter(e, `L'extrait n'a pas démarré (code ${e.etat ?? "aucun"})`);
+      noter(e, `YouTube n'a pas lancé l'extrait (code ${e.etat ?? "aucun"})`);
       jeterLecteur(e.lecteur); // le prochain repartira de zéro
     }, PATIENCE));
   };
@@ -553,7 +557,7 @@ addEventListener("message", ({ origin, source, data }) => {
   if (e?.lecteur !== l || l.cle !== e.cle) return;
   const etat = m.event === "onStateChange" ? m.info : m.info?.playerState;
   if (m.event === "onError") return noter(e, "YouTube bloque l'extrait de ce titre");
-  if (etat === 0) return finirExtrait(e);
+  if (etat === 0 && e.joue) return finirExtrait(e);
   if (etat === 2 && e.sonore && e.joue) { // le navigateur refuse le son tant qu'on n'a pas cliqué dans la page
     sonRefuse = true;
     couperSon(e);
@@ -562,7 +566,14 @@ addEventListener("message", ({ origin, source, data }) => {
     e.minuteries.push(setTimeout(() => l.boite.classList.remove("decadre"), COMMANDES));
   } else if (etat === 3 || etat === -1) e.neuve = true; // la vidéo demandée se charge : un « lecture » reçu avant parlait de la précédente
   if (etat !== undefined) e.etat = etat;
-  if (!e.joue && e.neuve && (etat === 1 || m.info?.currentTime > DEBUT_EXTRAIT + 0.2)) {
+  // Une pub se dit « en lecture » elle aussi, mais son temps part de zéro : l'extrait, lui, commence à DEBUT_EXTRAIT.
+  const temps = m.info?.currentTime, saut = Math.abs(temps - e.temps) > 2;
+  if (e.neuve && temps !== undefined) {
+    if (temps > 0.3 && temps < DEBUT_EXTRAIT - 0.5) e.pub = true;
+    else if (saut) e.pub = false;
+    e.temps = temps;
+  }
+  if (!e.joue && e.neuve && !e.pub && temps > DEBUT_EXTRAIT + 0.1) {
     e.joue = true;
     l.boite.inert = true;
     l.boite.classList.remove("incertain");
@@ -656,6 +667,8 @@ async function chargerReponses(id) {
   let recu;
   try {
     recu = lire(await base.from("avis").select("*, membres(pseudo)").eq("oeuvre", id).neq("membre", moi).order("place"));
+    if (!Array.isArray(membres)) await chargerMembres();
+    if (!reactions) await chargerReactions();
   } catch (e) {
     console.error(e);
     recu = "Réponses pas chargées. Vérifie ta connexion, puis rouvre ce titre.";
@@ -684,6 +697,7 @@ function reponses(o) {
     return el("article", {},
       el("h4", {}, qui, el("small", {}, a.place === null ? "Pas encore placé" : `N° ${a.place}`)),
       lignes.length ? listeAvis(lignes) : el("p", {}, "Pas encore de réponse."),
+      ...vueReactions(a.membre, o),
     );
   };
   return el("section", { id: "reponses" }, el("h3", {}, "Ce qu'on en pense"),
@@ -1201,7 +1215,7 @@ function vueAVoir() {
   lireSaisons(tickets.map((o) => cleSaison(o.id, suivant(o.id)[0])));
   const partie = (titre, ...corps) => el("section", {}, el("h3", {}, titre), ...corps);
   return [
-    el("h2", {}, "À voir"),
+    el("h2", {}, "À voir"), ...invitationNotifs(),
     tickets.length ? el("ul", { className: "tickets" }, ...tickets.map(ticket))
       : el("p", {}, perdues.length ? "Dis où tu en es dans une série : l'épisode suivant s'affichera ici."
         : nouvelles.length || enCours.length ? "Aucun épisode en attente. Commence une série, ou reviens à la prochaine sortie."
@@ -1491,7 +1505,7 @@ function vueAmis() {
       el("small", {}, siens.length ? "Ses numéros 1" : premiers ? "Aucun titre classé pour l'instant" : ""),
       el("span", { className: "numeros" }, ...siens.map((o) => survolerAffiche(el("span", {}, photo(fiche(o.id).affiche, 185), el("small", {}, o.titre)), o.titre, () => fiche(o.id))))));
   };
-  return [el("h2", {}, "Amis"),
+  return [el("h2", {}, "Amis"), ...invitationNotifs(),
     ...(typeof membres === "string" ? [el("p", {}, membres)] : !membres ? [el("p", {}, "Chargement…")]
       : !membres.length ? [el("p", {}, "Personne d'autre n'est encore inscrit. Envoie ton lien d'invitation à un ami.")]
       : [el("div", { className: "salon" }, vueNouvelles(), el("section", {}, el("h3", {}, "Leurs listes"), el("ul", { className: "membres" }, ...membres.map(carte))))])];
@@ -1507,7 +1521,7 @@ async function chargerNouvelles() {
   const recents = (table, colonnes, date, n) => base.from(table).select(colonnes).neq("membre", moi).not(date, "is", null).order(date, { ascending: false }).limit(n).then(lire).then(completer);
   try {
     const [episodes, ajouts, donnes] = await Promise.all([
-      recents("episodes", "membre, oeuvre, saison, episode, vu_le", "vu_le", 300), recents("avis", "*", "ajoute_le", 60), recents("avis", "*", "donne_le", 60)]);
+      recents("episodes", "membre, oeuvre, saison, episode, vu_le", "vu_le", 300), recents("avis", "*", "ajoute_le", 60), recents("avis", "*", "donne_le", 60), chargerReactions()]);
     if (pour !== moi) return;
     const groupes = new Map(); // une nouvelle par jour, membre et titre
     const noter = (l, quand) => {
@@ -1520,7 +1534,8 @@ async function chargerNouvelles() {
     for (const e of episodes) noter(e, e.vu_le).episodes.push([e.saison, e.episode]);
     for (const a of ajouts) noter(a, a.ajoute_le).avis = a;
     for (const a of donnes) Object.assign(noter(a, a.donne_le), { avis: a, donne: true });
-    const vues = [...groupes.values()].sort((a, b) => b.quand.localeCompare(a.quand)), rangs = new Map(); // « membre/œuvre » → place
+    const recues = await completer([...(reactions?.values() ?? [])].flat().filter((l) => l.auteur === moi && l.membre !== moi));
+    const vues = [...groupes.values(), ...recues.map((l) => ({ membre: l.membre, o: oeuvres.get(l.oeuvre), quand: l.fait_le, episodes: [], reaction: l }))].sort((a, b) => b.quand.localeCompare(a.quand)), rangs = new Map(); // « membre/œuvre » → place
     for (const a of vues.length ? lire(await base.from("avis").select("membre, oeuvre, place").neq("membre", moi).not("place", "is", null).in("oeuvre", [...new Set(vues.map((n) => n.o.id))])) : []) rangs.set(`${a.membre}/${a.oeuvre}`, a.place);
     if (pour !== moi) return;
     for (const n of vues) n.place = rangs.get(`${n.membre}/${n.o.id}`);
@@ -1533,6 +1548,129 @@ async function chargerNouvelles() {
   if (ici.vue === AMIS && !ici.ecran) afficher();
   else poserVues();
 }
+
+// --- Réactions : un cœur et une courte réponse par membre, sur ce qu'un ami a regardé ou commenté ---
+
+let reactions = null; // « auteur/œuvre » → lignes ; null : pas chargées, les boutons restent cachés
+async function chargerReactions() {
+  try {
+    const lignes = lire(await base.from("reactions").select("membre, auteur, oeuvre, coeur, texte, fait_le").or("coeur.is.true,texte.neq.").order("fait_le", { ascending: false }).limit(1000));
+    reactions = new Map();
+    for (const l of lignes) {
+      const cle = `${l.auteur}/${l.oeuvre}`;
+      reactions.set(cle, [...(reactions.get(cle) ?? []), l]);
+    }
+  } catch (e) {
+    console.error(e); // le reste de l'appli marche sans
+  }
+}
+async function reagir(auteur, o, valeurs) {
+  const cle = `${auteur}/${o.id}`, avant = reactions.get(cle) ?? [], mienne = avant.find((l) => l.membre === moi);
+  const ligne = { membre: moi, auteur, oeuvre: o.id, coeur: false, texte: "", ...mienne, ...valeurs };
+  const poser = (l) => { reactions.set(cle, l); afficher(); };
+  poser([...(ligne.coeur || ligne.texte ? [ligne] : []), ...avant.filter((l) => l !== mienne)]);
+  travaux = travaux.then(async () => {
+    try {
+      const { coeur, texte } = ligne;
+      lire(await base.from("reactions").upsert({ membre: moi, auteur, oeuvre: o.id, coeur, texte }));
+      if (coeur || texte) base.functions.invoke("plateformes", { body: { prevenir: { auteur, oeuvre: o.id } } }); // sans attendre : la réaction est déjà enregistrée
+    } catch (e) {
+      console.error(e);
+      poser(avant);
+      dire(ECHEC, true);
+    }
+  });
+}
+/** Réactions à ce qu'a fait `auteur`, et de quoi réagir si ce n'est pas moi. */
+function vueReactions(auteur, o) {
+  if (!reactions || !Array.isArray(membres)) return [];
+  const lignes = reactions.get(`${auteur}/${o.id}`) ?? [], mienne = lignes.find((l) => l.membre === moi);
+  const coeurs = lignes.filter((l) => l.coeur), reponses = lignes.filter((l) => l.texte).toReversed();
+  if (auteur === moi && !lignes.length) return [];
+  const qui = coeurs.map((l) => pseudoDe(l.membre)).join(", ");
+  const coeur = el(auteur === moi ? "span" : "button", { className: "coeur", title: qui, ...(auteur !== moi && { ariaPressed: !!mienne?.coeur, ariaLabel: `Cœur${qui && ` : ${qui}`}`, onclick: () => reagir(auteur, o, { coeur: !mienne?.coeur }) }) },
+    icone("coeur"), ...(coeurs.length ? [auteur === moi ? qui : String(coeurs.length)] : []));
+  const ecrire = async () => {
+    const texte = await demanderReponse(pseudoDe(auteur), o.titre, mienne?.texte ?? "");
+    if (texte !== null && texte !== (mienne?.texte ?? "")) reagir(auteur, o, { texte });
+  };
+  return [el("div", { className: "reactions" },
+    ...reponses.map((l) => el("p", {}, el("b", {}, pseudoDe(l.membre)), " ", l.texte)),
+    ...(auteur !== moi || coeurs.length ? [el("div", {}, coeur, ...(auteur !== moi ? [el("button", { className: "repondre", onclick: ecrire }, mienne?.texte ? "Modifier ma réponse" : "Répondre")] : []))] : []))];
+}
+/** Renvoie la réponse tapée, ou null si la fenêtre est fermée. */
+function demanderReponse(pseudo, titre, valeur) {
+  const fenetre = $("question"), texte = el("textarea", { value: valeur, maxLength: 200, rows: 3, ariaLabel: "Ta réponse" });
+  return new Promise((repondre) => {
+    let choix = null;
+    fenetre.onclose = () => { fenetre.replaceChildren(); repondre(choix); };
+    fenetre.replaceChildren(el("button", { className: "fermer", onclick: () => fenetre.close() }, "Fermer"), el("h2", { id: "question-titre" }, titre),
+      el("p", {}, `Ta réponse à ${pseudo}, visible par tous tes amis. ${valeur ? "Vide-la pour la retirer." : ""}`),
+      el("form", { onsubmit: (e) => { e.preventDefault(); choix = texte.value.trim(); fenetre.close(); } }, texte, el("button", { className: "fort" }, "Envoyer")));
+    fenetre.showModal();
+    texte.focus();
+  });
+}
+
+// --- Notifications : sorties du jour et réactions des amis, même quand l'appli est fermée ---
+
+const PUSH = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const IPHONE = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1); // les notifications n'y marchent que depuis l'écran d'accueil
+const PLUS_TARD = "seenly-notifs-plus-tard";
+const caseNotifs = el("input", { type: "checkbox", onchange: (e) => tenter(e.target.checked ? activerNotifs : couperNotifs) });
+if (PUSH) $("sortir").before(el("label", {}, caseNotifs, "Notifications"));
+const abonnement = async () => (PUSH ? (await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription()) ?? null : null);
+async function lireNotifs() {
+  caseNotifs.checked = PUSH && Notification.permission === "granted" && !!(await abonnement());
+}
+async function activerNotifs() {
+  const accord = await Notification.requestPermission(); // tout de suite : la demande dépend du clic
+  caseNotifs.checked = false;
+  if (accord !== "granted") {
+    afficher();
+    return accord === "denied" ? "Notifications bloquées. Autorise-les pour Seenly dans les réglages de ton navigateur ou du téléphone." : "Notifications pas activées.";
+  }
+  await navigator.serviceWorker.register("sw.js");
+  const { pushManager } = await navigator.serviceWorker.ready;
+  const { cle } = lire(await base.functions.invoke("plateformes", { body: { cle: true } }));
+  const abonne = (await pushManager.getSubscription()) ?? (await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cle }));
+  try {
+    const { endpoint, keys } = abonne.toJSON();
+    lire(await base.from("abonnements").upsert({ endpoint, p256dh: keys.p256dh, auth: keys.auth }));
+  } catch (e) {
+    await abonne.unsubscribe();
+    throw e;
+  }
+  caseNotifs.checked = true;
+  afficher();
+  const { envoyees } = lire(await base.functions.invoke("plateformes", { body: { essai: true } }));
+  return envoyees ? "Notifications activées ✓ Tu vas en recevoir une." : "Activées, mais l'essai n'est pas parti. Réessaie plus tard.";
+}
+async function couperNotifs() {
+  const abonne = await abonnement();
+  if (abonne) {
+    lire(await base.from("abonnements").delete().eq("endpoint", abonne.endpoint));
+    await abonne.unsubscribe();
+  }
+  return "Notifications coupées sur cet appareil.";
+}
+/** Proposition affichée tant qu'on n'a pas répondu. Sur iPhone hors de l'écran d'accueil : comment l'y mettre. */
+function invitationNotifs() {
+  if (localStorage.getItem(PLUS_TARD) || (PUSH ? Notification.permission !== "default" : !IPHONE)) return [];
+  const fermer = el("button", { onclick: () => { localStorage.setItem(PLUS_TARD, "oui"); afficher(); } }, PUSH ? "Non merci" : "J'ai compris");
+  return [el("aside", { className: "invitation" }, el("p", {}, el("strong", {}, "Être prévenu ?"), PUSH ? " Le soir où un épisode ou un film de ta liste sort, et quand un ami te répond."
+    : " Pour recevoir les sorties et les réponses de tes amis sur iPhone : dans Safari, touche Partager, puis « Sur l'écran d'accueil ». Ouvre ensuite Seenly depuis son icône."),
+    el("div", { className: "choix" }, ...(PUSH ? [el("button", { className: "fort", onclick: () => tenter(activerNotifs) }, "Activer les notifications")] : []), fermer))];
+}
+/** Page désignée par une notification : « fiche-12 » ou « avoir ». */
+async function suivreLien(lien) {
+  const id = +/^fiche-(\d+)$/.exec(lien)?.[1];
+  if (id && !oeuvres.has(id)) await charger();
+  if (oeuvres.has(id)) aller({ ecran: FICHE, id });
+  else if (id || lien === "avoir") aller({ vue: A_VOIR });
+}
+if (PUSH) navigator.serviceWorker.onmessage = ({ data }) => moi && !$("appli").hidden && suivreLien(data);
+
 function ilYA(quand) {
   const min = Math.floor((Date.now() - Date.parse(quand)) / 60000);
   const jour = nomJour(new Date(quand).toLocaleDateString("sv"));
@@ -1547,15 +1685,16 @@ function vueNouvelles() {
     repere = lues();
     localStorage.setItem(FIL(), nouvelles[0].quand);
   }
-  return partie(el("ul", { className: "fil" }, ...nouvelles.slice(0, montrees).map(({ membre, o, quand, episodes, avis: a, donne, place }) => {
+  return partie(el("ul", { className: "fil" }, ...nouvelles.slice(0, montrees).map(({ membre, o, quand, episodes, avis: a, donne, place, reaction }) => {
     const ouvrirTitre = () => aller({ ecran: FICHE, id: o.id });
     return el("li", { className: quand > repere ? "neuve" : "" },
       el("button", { className: "image", tabIndex: -1, "aria-hidden": "true", onclick: ouvrirTitre }, vignette(o)),
       el("div", {},
         el("p", {}, el("button", { className: "lien", onclick: () => ouvrirAmi(membre) }, pseudoDe(membre)),
-          donne ? " a donné son avis sur " : episodes.length ? " a regardé " : " a ajouté ", el("button", { className: "lien", onclick: ouvrirTitre }, o.titre)),
-        el("small", {}, [ilYA(quand), episodes.length && resumerVus(episodes, o.id), place ? `N° ${place} de ses ${o.type.toLowerCase()}` : "Pas encore classé"].filter(Boolean).join(". ")),
-        ...(donne && a.note ? [el("blockquote", {}, a.note)] : donne && a.forts.length ? [el("small", {}, `Le plus plu : ${a.forts.join(", ").toLowerCase()}`)] : [])));
+          reaction ? (reaction.texte ? " t'a répondu sur " : " t'envoie un cœur pour ") : donne ? " a donné son avis sur " : episodes.length ? " a regardé " : " a ajouté ", el("button", { className: "lien", onclick: ouvrirTitre }, o.titre)),
+        el("small", {}, [ilYA(quand), episodes.length && resumerVus(episodes, o.id), reaction ? "" : place ? `N° ${place} de ses ${o.type.toLowerCase()}` : "Pas encore classé"].filter(Boolean).join(". ")),
+        ...(donne && a.note ? [el("blockquote", {}, a.note)] : donne && a.forts.length ? [el("small", {}, `Le plus plu : ${a.forts.join(", ").toLowerCase()}`)] : []),
+        ...(reaction ? (reaction.texte ? [el("blockquote", {}, reaction.texte)] : []) : vueReactions(membre, o))));
   })),
     ...(nouvelles.length > montrees ? [el("button", { onclick: () => {
       const n = montrees;
@@ -2041,7 +2180,10 @@ $("bienvenue").onsubmit = async (evenement) => {
   console.error(error);
   info(error.code === "23505" ? "Ce pseudo est déjà pris." : ECHEC);
 };
-$("sortir").onclick = () => base.auth.signOut({ scope: "local" });
+$("sortir").onclick = async () => {
+  await couperNotifs().catch(console.error); // sinon cet appareil recevrait celles du compte quitté
+  base.auth.signOut({ scope: "local" });
+};
 $("retour").onclick = () => history.back();
 addEventListener("click", (e) => $("compte").contains(e.target) || ($("compte").open = false));
 
@@ -2058,6 +2200,12 @@ async function ouvrir() {
   await lever(1, "#appli h1", "#toile .legende > *, #onglets, #chercher, #attente, #vide, #classement .oeuvre:nth-child(-n+9), #vues button");
   chargerPlateformes();
   chargerNouvelles();
+  lireNotifs();
+  if (/^#(fiche-\d+|avoir)$/.test(location.hash)) {
+    const lien = location.hash.slice(1);
+    history.replaceState(history.state, "", location.pathname);
+    suivreLien(lien);
+  }
   setTimeout(() => { // un lecteur prêt d'avance démarre plus vite, et avec le son
     const cle = [...avis.keys()].map((id) => fiche(id).bande).find(Boolean);
     if (moi && extraits.oui && cle && !$("toile").lecteur) preparerLecteur($("toile"), cle, false);
@@ -2096,7 +2244,7 @@ async function entrer(id) {
   amis = [];
   ecartees.clear();
   epuisees.clear();
-  nouvelles = null;
+  nouvelles = reactions = null;
   derniere = affiche = null;
   bilan.replaceChildren();
   Object.assign(ici, { vue: CLASSEMENT, ecran: null, id: null });
