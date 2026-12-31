@@ -33,7 +33,7 @@ svg{width:1.45rem;height:1.45rem;fill:none;stroke:currentColor;stroke-width:1.9;
 /* Entrée : le rideau s'ouvre sur l'écran, qui reste clair. */
 #entree{min-height:100dvh;display:grid;place-items:center;padding:8vh 1.6rem;color:var(--nuit);color-scheme:light;background:radial-gradient(60rem 34rem at 12% 8%,#a5182699,transparent 62%),radial-gradient(44rem 30rem at 92% 88%,#c4222f80,transparent 65%),radial-gradient(30rem 30rem at 78% 18%,#4a0a1499,transparent 70%),linear-gradient(150deg,#6d0f1a,#3a0911 55%,#580c17)}
 .ecran{width:min(100%,25.5rem);background:var(--toile);padding:2.6rem clamp(1.3rem,6vw,2.4rem) 1.8rem;border:.45rem solid #fff;border-radius:2.6rem;box-shadow:0 2rem 4rem #17000580}
-.ecran :is(h1,h2,p,summary){text-align:center}
+.ecran :is(h1,h2,p){text-align:center}
 .ecran h1{margin:0;font-size:5.4rem;line-height:.95;color:#b3141f}
 .ecran h2{margin:0 0 .6rem;font-size:2.3rem}
 .ecran p{margin:0 0 1rem}
@@ -59,7 +59,7 @@ svg{width:1.45rem;height:1.45rem;fill:none;stroke:currentColor;stroke-width:1.9;
 #google svg{width:1.25rem;height:1.25rem}
 #recevoir:not(.fort){background:none;text-decoration:underline;text-underline-offset:.25em;font-weight:500}
 #autre-adresse{display:block;margin:1rem auto 0;min-height:2.75rem}
-.ecran:has(#verification:not([hidden]),#reprise:not([hidden]),#bienvenue:not([hidden])) :is(.but-invitation,details){display:none}
+.ecran:has(#verification:not([hidden]),#reprise:not([hidden]),#bienvenue:not([hidden])) :is(.but-invitation,.installer){display:none!important}
 #info{overflow-wrap:anywhere}
 #question form label{display:block;padding:0;cursor:auto}
 #question form input{display:block;width:100%;height:auto;min-height:2.9rem;margin-top:.3rem}
@@ -69,7 +69,15 @@ svg{width:1.45rem;height:1.45rem;fill:none;stroke:currentColor;stroke-width:1.9;
 #info{font-weight:600}
 #info:empty{display:none}
 summary{cursor:pointer}
-.ecran details ul{margin:.5rem 0 0;padding-left:1.2rem;list-style:disc}
+.ecran>.installer:not([hidden]){display:block;margin:0 auto;min-height:2.75rem}
+.tuto{display:grid;gap:1.1rem;margin:0;padding:0;list-style:none;counter-reset:etape}
+.tuto li{display:grid;grid-template-columns:3rem minmax(0,1fr);gap:1rem;align-items:center;counter-increment:etape}
+.tuto i{position:relative;display:grid;place-items:center;height:3rem;border-radius:.7rem;background:var(--toile);color:var(--nuit)}
+.tuto i::after{content:counter(etape);position:absolute;top:-.45rem;left:-.45rem;display:grid;place-items:center;width:1.4rem;height:1.4rem;border-radius:50%;background:#c4171f;color:#fff;font:700 .82rem/1 "Instrument Sans",sans-serif}
+.tuto svg{width:1.6rem;height:1.6rem;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tuto path[d*="h.01"]{stroke-width:4}
+.tuto :is(strong,small){display:block}
+.tuto small{color:var(--brume)}
 
 /* Cadre de l'appli */
 #appli{position:relative;min-height:100dvh;padding-bottom:calc(5.2rem + var(--bas));background:linear-gradient(color-mix(in oklab,var(--lum) 60%,var(--nuit)),var(--nuit) 46rem)}
@@ -82,7 +90,7 @@ summary{cursor:pointer}
 #appli:has(#retour:not([hidden])) h1{display:none}
 #compte summary{list-style:none;width:2.9rem;height:2.9rem;border-radius:50%;display:grid;place-items:center;background:var(--velours);font-weight:700}
 #compte summary::-webkit-details-marker{display:none}
-#compte div{position:absolute;right:0;top:3.4rem;width:min(20rem,86vw);display:grid;gap:.8rem;padding:1.1rem;border-radius:.6rem;background:#2b151a;font-size:.88rem;color:var(--brume);box-shadow:0 1rem 3rem #000a}
+#compte div{position:absolute;max-height:calc(100dvh - 9.5rem - var(--haut) - var(--bas));overflow-y:auto;overscroll-behavior:contain;right:0;top:3.4rem;width:min(20rem,86vw);display:grid;gap:.8rem;padding:1.1rem;border-radius:.6rem;background:#2b151a;font-size:.88rem;color:var(--brume);box-shadow:0 1rem 3rem #000a}
 #compte img{height:.8rem}
 #compte label{display:flex;align-items:center;gap:.6rem;color:var(--toile);font-size:1rem;cursor:pointer}
 #compte input{flex:none;width:1.3rem;height:1.3rem;min-height:0;padding:0;accent-color:var(--rouge)}

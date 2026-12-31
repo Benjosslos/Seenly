@@ -2603,6 +2603,52 @@ $("bienvenue").onsubmit = async (evenement) => {
     bouton.disabled = false;
   }
 };
+/** Mettre Seenly sur l'écran d'accueil : en un geste quand le navigateur le propose, sinon pas à pas. */
+const INSTALLEE = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+let installation; // la proposition du navigateur (Chrome, Edge, Samsung), quand il en fait une
+addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installation = e;
+});
+const PARTAGER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M8 10H5v11h14V10h-3"/></svg>';
+const TROIS_POINTS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5h.01M12 12h.01M12 19h.01"/></svg>';
+const AJOUTER = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8m-4-4h8"/></svg>';
+const VALIDER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 13 5 5 9-11"/></svg>';
+const LIEN = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18"/></svg>';
+function tutoInstaller() {
+  const [appareil, etapes] = IPHONE ? ["Sur iPhone et iPad", [
+    [LIEN, "Ouvre Seenly dans Safari", "Pas depuis Messages, Instagram ou une autre appli."],
+    [PARTAGER, "Touche Partager", "Le carré avec une flèche vers le haut. S'il n'est pas visible, touche d'abord les trois points."],
+    [AJOUTER, "Choisis « Sur l'écran d'accueil »", "Fais défiler la liste si besoin."],
+    [VALIDER, "Touche Ajouter", "Ouvre ensuite Seenly depuis son icône."],
+  ]] : /Android/.test(navigator.userAgent) ? ["Sur Android", [
+    [LIEN, "Ouvre Seenly dans Chrome", "Pas depuis Messages, Instagram ou une autre appli."],
+    [TROIS_POINTS, "Touche les trois points", "En haut à droite de Chrome."],
+    [AJOUTER, "Choisis « Ajouter à l'écran d'accueil »", "Sur certains téléphones : « Installer l'application »."],
+    [VALIDER, "Touche Installer", "Ouvre ensuite Seenly depuis son icône."],
+  ]] : ["Sur ordinateur", [
+    [LIEN, "Ouvre Seenly dans Chrome ou Edge", "Certains navigateurs ne savent pas installer un site."],
+    [AJOUTER, "Clique sur l'icône d'installation", "À droite dans la barre d'adresse."],
+    [VALIDER, "Clique sur Installer", "Seenly s'ouvre alors dans sa propre fenêtre."],
+  ]];
+  const fenetre = $("question");
+  fenetre.onclose = () => fenetre.replaceChildren();
+  fenetre.replaceChildren(el("button", { className: "fermer", onclick: () => fenetre.close() }, "Fermer"), el("h2", { id: "question-titre" }, "Seenly sur ton écran"),
+    el("p", {}, `${appareil}, en ${etapes.length} étapes.`),
+    el("ol", { className: "tuto" }, ...etapes.map(([dessin, titre, detail]) => el("li", {}, el("i", { innerHTML: dessin }), el("span", {}, el("strong", {}, titre), el("small", {}, detail))))));
+  fenetre.showModal();
+}
+for (const bouton of document.querySelectorAll(".installer")) {
+  bouton.hidden = INSTALLEE;
+  bouton.onclick = async () => {
+    $("compte").open = false;
+    if (!installation) return tutoInstaller();
+    const proposition = installation;
+    installation = undefined; // elle ne sert qu'une fois
+    proposition.prompt();
+    if ((await proposition.userChoice).outcome === "accepted") document.querySelectorAll(".installer").forEach((b) => (b.hidden = true));
+  };
+}
 /** Corriger son prénom, son nom, ou changer de mot de passe. */
 $("mes-infos").onclick = () => {
   $("compte").open = false;
