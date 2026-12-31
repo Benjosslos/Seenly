@@ -2,7 +2,9 @@
 const ADRESSE = "https://rdlrkoqxqfpoqkvuthhx.supabase.co";
 const CLE = "sb_publishable_STPhn3dWLw2RGhkSp4iGMQ_we3W6EK5";
 
-const TYPES = ["Films", "Séries", "Animés", "Dessins animés"];
+const TYPES = ["Films", "Séries", "Animés", "Dessins animés"]; // noms gardés dans la base et la fonction serveur
+const nomType = (t) => (t === "Dessins animés" ? "Animation" : t); // nom affiché
+const parmi = (t, tes) => (t === "Dessins animés" ? "en animation" : `${tes} ${t.toLowerCase()}`); // « N° 1 dans tes films »
 const A_JOUR = "À jour, j'attends la suite";
 const PAS_FINI = "Pas fini, je continue";
 const REVOIR = ["Terminé, je le reverrais", "Terminé, une fois suffit", PAS_FINI, "Abandonné"];
@@ -185,7 +187,7 @@ function afficher() {
   poserVues();
   $("onglets").hidden = !!ecran || [A_VOIR, AMIS, ENSEMBLE].includes(vue);
   $("onglets").replaceChildren(...TYPES.map((t) =>
-    el("button", { "aria-pressed": t === type, onclick: () => aller({ type: t }) }, t, ...(enAttente(t).length ? [el("i", { title: "Titres à placer" })] : []))));
+    el("button", { "aria-pressed": t === type, onclick: () => aller({ type: t }) }, nomType(t), ...(enAttente(t).length ? [el("i", { title: "Titres à placer" })] : []))));
   $("liste").hidden = !enListe;
   $("volet").hidden = enListe;
   if (enListe) afficherListe();
@@ -219,7 +221,7 @@ function afficher() {
 function afficherListe() {
   const { type } = ici;
   $("volet").replaceChildren();
-  $("chercher").replaceChildren(icone("loupe"), { Films: "Ajouter un film", Séries: "Ajouter une série", Animés: "Ajouter un animé", "Dessins animés": "Ajouter un dessin animé" }[type]);
+  $("chercher").replaceChildren(icone("loupe"), { Films: "Ajouter un film", Séries: "Ajouter une série", Animés: "Ajouter un animé", "Dessins animés": "Ajouter un titre d'animation" }[type]);
   const liste = classes(type);
   const file = enAttente(type);
   const ids = liste.map((a) => a.oeuvre);
@@ -323,9 +325,9 @@ function projeter({ fond, affiche, bande }, ...legende) {
   eclairer(affiche ?? null);
 }
 function projeterOeuvre(o) {
-  if (!o) return projeter({}, el("h2", {}, ici.type), el("p", {}, "Ajoute un titre pour allumer l'écran."));
+  if (!o) return projeter({}, el("h2", {}, nomType(ici.type)), el("p", {}, "Ajoute un titre pour allumer l'écran."));
   const f = fiche(o.id), place = avis.get(o.id)?.place;
-  projeter(f, ...(place ? [el("p", { className: "numero" }, el("b", {}, `N° ${place}`), ` dans tes ${o.type.toLowerCase()}`)] : []), el("h2", {}, o.titre.replace(/ \(saga\)$/, "")), el("p", {}, generique(f)));
+  projeter(f, ...(place ? [el("p", { className: "numero" }, el("b", {}, `N° ${place}`), ` ${parmi(o.type, "dans tes")}`)] : []), el("h2", {}, o.titre.replace(/ \(saga\)$/, "")), el("p", {}, generique(f)));
 }
 
 // --- Où regarder : plateformes en France et fiches, remplies par la fonction serveur plateformes.js ---
@@ -1143,7 +1145,7 @@ function vueEnvies() {
   return [
     el("h2", {}, "Pourquoi pas"),
     ...(voulues.length ? [] : [el("p", {}, "Ta liste est vide. Dans « À découvrir », fais glisser une carte vers la droite pour la garder ici.")]),
-    ...voulues.map(([type, liste]) => el("section", {}, el("h3", {}, type, el("small", {}, ` ${liste.length}`)),
+    ...voulues.map(([type, liste]) => el("section", {}, el("h3", {}, nomType(type), el("small", {}, ` ${liste.length}`)),
       el("ul", { className: "seances" }, ...liste.map((o) => el("li", {},
         survolerAffiche(el("button", { onclick: () => aller({ ecran: FICHE, id: o.id }) }, photo(fiche(o.id).fond ?? fiche(o.id).affiche, 300), el("strong", {}, o.titre), el("small", {}, sousTitre(o))), o.titre, () => fiche(o.id))))))),
     ...(refus.length ? [el("details", {}, el("summary", {}, `Pas intéressé (${refus.length})`),
@@ -1659,7 +1661,7 @@ function vueTrio(type) {
     : [el("p", { className: "petit" }, seul ? "Classe au moins un titre de cette catégorie pour recevoir des idées." : "Aucun de vous n'a encore classé de titre ici.")];
   if (trio.neuf && !calme.matches) corps[0].querySelectorAll("li").forEach((li, i) => li.animate([{ opacity: 0, translate: "0 1.6rem", scale: 0.94 }, { opacity: 1, translate: "0 0", scale: 1 }], { duration: 560, delay: TYPES.indexOf(type) * 70 + i * 70, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" }));
   trio.neuf = false;
-  return el("section", {}, el("div", { className: "entete" }, el("h3", {}, type), ...(trois.length && !trio.cherche ? [el("button", { "aria-label": `3 autres ${type.toLowerCase()}`, onclick: suite }, "3 autres")] : [])), ...corps);
+  return el("section", {}, el("div", { className: "entete" }, el("h3", {}, nomType(type)), ...(trois.length && !trio.cherche ? [el("button", { "aria-label": `3 autres, ${nomType(type)}`, onclick: suite }, "3 autres")] : [])), ...corps);
 }
 const completes = new Map(); // numéro TMDB → fiche complète d'un titre hors catalogue
 const proposee = () => ({ streaming: [], achat: [], ...ici.proposee, ...completes.get(ici.proposee.tmdb), titre: ici.proposee.titre });
@@ -1946,7 +1948,7 @@ function vueNouvelles() {
       el("div", {},
         el("p", {}, el("button", { className: "lien", onclick: () => ouvrirAmi(membre) }, pseudoDe(membre)),
           reaction ? (reaction.texte ? " t'a répondu sur " : " t'envoie un cœur pour ") : donne ? " a donné son avis sur " : episodes.length ? " a regardé " : " a ajouté ", el("button", { className: "lien", onclick: ouvrirTitre }, lot ? `${lot.length} titres` : o.titre)),
-        el("small", {}, lot ? `${ilYA(quand)}. ${lot.slice(0, 3).join(", ")}…` : [ilYA(quand), episodes.length && resumerVus(episodes, o.id), reaction ? "" : place ? `N° ${place} de ses ${o.type.toLowerCase()}` : "Pas encore classé"].filter(Boolean).join(". ")),
+        el("small", {}, lot ? `${ilYA(quand)}. ${lot.slice(0, 3).join(", ")}…` : [ilYA(quand), episodes.length && resumerVus(episodes, o.id), reaction ? "" : place ? `N° ${place} ${parmi(o.type, "de ses")}` : "Pas encore classé"].filter(Boolean).join(". ")),
         ...(donne && a.note ? [el("blockquote", {}, a.note)] : donne && a.forts.length ? [el("small", {}, `Le plus plu : ${a.forts.join(", ").toLowerCase()}`)] : []),
         ...(reaction ? (reaction.texte ? [el("blockquote", {}, reaction.texte)] : []) : lot ? [] : vueReactions(membre, o))));
   })),
@@ -1983,7 +1985,7 @@ function vueAmi() {
     ...(demande ? [el("aside", { className: "invitation" }, el("p", {}, el("strong", {}, `${nomAmi()} te demande en ami.`), " Tu peux regarder son profil avant de répondre."),
       el("div", { className: "choix" }, ...reponsesDemande(demande).map(([nom, action, fort]) => el("button", { className: fort ? "fort" : "", onclick: () => tenter(action).then(() => (fort ? afficher() : aller({ vue: AMIS }))) }, nom))))] : []),
     el("div", { className: "parties", role: "group", "aria-label": "Afficher" }, ...noms.map((p, i) => el("button", { "aria-pressed": p === partie, onclick: choisir({ partie: p }, i) }, p))),
-    ...(partie === "Historique" ? [] : [el("div", { className: "types", role: "group", "aria-label": "Catégorie" }, ...TYPES.map((t, i) => el("button", { "aria-pressed": t === type, onclick: choisir({ type: t }, noms.length + i) }, t)))]),
+    ...(partie === "Historique" ? [] : [el("div", { className: "types", role: "group", "aria-label": "Catégorie" }, ...TYPES.map((t, i) => el("button", { "aria-pressed": t === type, onclick: choisir({ type: t }, noms.length + i) }, nomType(t))))]),
     PARTIES[partie](partie === "Historique" ? d : siens, d),
   ];
 }
@@ -2104,7 +2106,7 @@ function vueProfil() {
     ...(s.films + s.series ? [el("div", { className: "temps" }, el("p", {}, el("strong", {}, dureeTotale(s.films + s.series)), " devant l'écran, environ"),
       el("p", { className: "petit" }, [s.films && `Films : ${dureeTotale(s.films)}`, s.series && `Épisodes : ${dureeTotale(s.series)}`].filter(Boolean).join(". ") + "."),
       ...(s.sansEpisode ? [el("p", { className: "petit" }, `Sans compter ${s.sansEpisode > 1 ? `${s.sansEpisode} séries dont tu n'as pas coché les épisodes. ` : "une série dont tu n'as pas coché les épisodes. "}`, el("button", { className: "lien", onclick: () => aller({ vue: A_VOIR }) }, "Les cocher"))] : []))] : []),
-    el("dl", { className: "comptes" }, ...[...TYPES.map((t) => [t, mesAvis(t).length]), ["Épisodes", s.episodes]].filter(([, n]) => n).map(([nom, n]) => el("div", {}, el("dt", {}, nom), el("dd", {}, n.toLocaleString("fr-FR"))))),
+    el("dl", { className: "comptes" }, ...[...TYPES.map((t) => [nomType(t), mesAvis(t).length]), ["Épisodes", s.episodes]].filter(([, n]) => n).map(([nom, n]) => el("div", {}, el("dt", {}, nom), el("dd", {}, n.toLocaleString("fr-FR"))))),
     ...(mesPremiers().length ? [partie("Tes numéros 1", el("div", { className: "numeros" }, ...mesPremiers().map((o) => survolerAffiche(el("button", { onclick: () => aller({ ecran: FICHE, id: o.id }) }, photo(fiche(o.id).affiche, 185), el("small", {}, o.titre)), o.titre, () => fiche(o.id)))))] : []),
     ...(s.genres.length ? [partie("Tes genres", barres(s.genres))] : []),
     ...gens(s.auteurs, "Derrière la caméra"), ...gens(s.acteurs, "Tes acteurs et actrices"),
@@ -2169,13 +2171,13 @@ function vueTrouve(c) {
   const ouvrir = () => aller(o ? { ecran: FICHE, id: o.id } : { ecran: PROPOSEE, proposee: c });
   const etat = mien?.place ? `N° ${mien.place} dans ton classement` : mien ? "Dans ta liste, à placer" : envies.get(o?.id)?.refus === false ? "Dans tes « Pourquoi pas »" : dansSaga(c.tmdb) ? "Vu, dans ta saga" : "";
   return el("li", {}, survolerAffiche(el("button", { className: "trouve", onclick: ouvrir }, photo(c.affiche, 185),
-    el("span", {}, el("strong", {}, c.titre), el("span", {}, [{ Films: "Film", Séries: "Série", Animés: "Animé", "Dessins animés": "Dessin animé" }[c.type], c.annee].filter(Boolean).join(", ")), ...(etat ? [el("small", {}, etat)] : []))), c.titre, async () => { await completerProposee(c); return completes.get(c.tmdb); }),
+    el("span", {}, el("strong", {}, c.titre), el("span", {}, [{ Films: "Film", Séries: "Série", Animés: "Animé", "Dessins animés": "Animation" }[c.type], c.annee].filter(Boolean).join(", ")), ...(etat ? [el("small", {}, etat)] : []))), c.titre, async () => { await completerProposee(c); return completes.get(c.tmdb); }),
     ...(mien || dansSaga(c.tmdb) ? [] : [el("button", { "aria-label": `Je l'ai vu : ${c.titre}`, onclick: () => tenter(async () => (await ajouterVu(c)) ?? "Ajouté dans « À placer » ✓") }, "Vu")]));
 }
 /** Une saga entière, ou un titre absent de TMDB. */
 function vueManuel(texte) {
   const nom = el("input", { value: texte, maxLength: 120, required: true, ariaLabel: "Titre" });
-  const type = el("select", { "aria-label": "Catégorie" }, ...TYPES.map((t) => new Option(t, t, false, t === ici.type)));
+  const type = el("select", { "aria-label": "Catégorie" }, ...TYPES.map((t) => new Option(nomType(t), t, false, t === ici.type)));
   return el("details", {}, el("summary", {}, "Ajouter une saga ou un titre introuvable"),
     el("form", { className: "manuel", onsubmit: (e) => { e.preventDefault(); const titre = nom.value.trim(); if (titre) tenter(async () => (await ajouterManuel(type.value, titre)) ?? "Ajouté dans « À placer » ✓"); } },
       el("p", { className: "petit" }, "Pour toute une saga en une seule ligne, écris par exemple « Dune (saga) »."), nom, type, el("button", { className: "fort" }, "Ajouter")));
@@ -2417,7 +2419,7 @@ function vueAccueil() {
   queueMicrotask(poserConnus);
   poserBarre();
   return [el("h2", {}, "Qu'as-tu déjà vu ?"), el("p", {}, "Touche tout ce que tu as vu, même en partie. Le reste se cherche plus tard, par son titre."),
-    el("div", { className: "types", role: "group", "aria-label": "Catégorie" }, ...TYPES.map((t) => el("button", { "aria-pressed": t === type, onclick: () => { accueil.type = t; afficher(); $("volet").querySelector(".types [aria-pressed=true]").focus({ preventScroll: true }); } }, t))),
+    el("div", { className: "types", role: "group", "aria-label": "Catégorie" }, ...TYPES.map((t) => el("button", { "aria-pressed": t === type, onclick: () => { accueil.type = t; afficher(); $("volet").querySelector(".types [aria-pressed=true]").focus({ preventScroll: true }); } }, nomType(t)))),
     grille, suiteGrille, barre];
 }
 async function validerVus() {
@@ -2482,7 +2484,7 @@ function vuePreferes() {
       });
     }));
     poser();
-    return el("section", {}, el("h3", {}, type), liste);
+    return el("section", {}, el("h3", {}, nomType(type)), liste);
   };
   barre.replaceChildren(el("button", { className: "fort", onclick: validerPreferes }, "Continuer"));
   return [el("h2", {}, "Tes préférés ?"), el("p", {}, "Touche-les du meilleur au moins bon : ton classement commence. Tu placeras les autres quand tu veux."),
