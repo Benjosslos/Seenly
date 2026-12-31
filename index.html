@@ -11,11 +11,12 @@
 <link rel="apple-touch-icon" href="icone-192.png">
 <link rel="preload" as="font" type="font/woff2" href="https://cdn.jsdelivr.net/npm/@fontsource/league-gothic@6.0.1/files/league-gothic-latin-400-normal.woff2" crossorigin>
 <!-- ?v= : à augmenter à chaque mise en ligne, sinon le navigateur garde l'ancienne version un moment. -->
-<link rel="stylesheet" href="style.css?v=26">
-<script defer src="rideau.js?v=26"></script>
+<link rel="stylesheet" href="style.css?v=27">
+<script defer src="rideau.js?v=27"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js" integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.7/Sortable.min.js" integrity="sha384-DgmC6Xe2bSN2WjTDXzWYbUbxyhNP+NNkGDR/g78pCXV7E7rcVTGxVg0uIVCUUcBc" crossorigin="anonymous"></script>
-<script defer src="app.js?v=26"></script>
+<script>try { if (localStorage.getItem("seenly-langue") === "en") document.write('<script defer src="anglais.js?v=27"><\/script>'); } catch {} // avant app.js</script>
+<script defer src="app.js?v=27"></script>
 </head>
 <body>
 
@@ -71,6 +72,7 @@
     <p id="info" role="status"></p>
     <p class="but-invitation">L'inscription se fait sur invitation.</p>
     <button class="lien installer">Ajouter à l'écran d'accueil</button>
+    <p class="langue" role="group" aria-label="Langue" translate="no"><button type="button" value="fr" lang="fr">Français</button><button type="button" value="en" lang="en">English</button></p>
   </main>
 </div>
 
@@ -87,6 +89,7 @@
         <div>
           <p id="qui"></p>
           <button id="mes-infos">Mes informations</button>
+          <p class="langue" role="group" aria-label="Langue" translate="no"><button type="button" value="fr" lang="fr">Français</button><button type="button" value="en" lang="en">English</button></p>
           <button class="installer">Ajouter à l'écran d'accueil</button>
           <button id="sortir">Se déconnecter</button>
           <img src="https://www.themoviedb.org/assets/v4/logos/v2/blue_long_2-9665a76b1ae401a510ec1e0ca40ddcb3b0cfe45f1d51b77a308fea0845885648.svg" alt="TMDB" loading="lazy" referrerpolicy="no-referrer">

@@ -50,6 +50,38 @@ const coffre = {
 };
 const base = window.supabase?.createClient(ADRESSE, CLE, { auth: { storage: coffre } });
 
+// Langue : l'appli est écrite en français, anglais.js traduit ce qui s'affiche. Il n'est chargé que si on a choisi l'anglais.
+const LANGUE = "seenly-langue";
+const anglais = window.anglais;
+const LIEU = anglais ? "en-US" : "fr-FR"; // dates et nombres
+const local = (texte) => anglais?.traduire(texte) ?? texte; // pour ce qui ne passe pas par la page
+if (anglais && base) {
+  const { functions } = base, appeler = functions.invoke.bind(functions);
+  const invoke = async (nom, { body }) => {
+    const recu = await appeler(nom, { body: { ...body, langue: "en" } });
+    anglais.apprendre(recu.data);
+    return recu;
+  };
+  Object.defineProperty(base, "functions", { value: { invoke } });
+}
+function changerLangue(langue) {
+  localStorage.setItem(LANGUE, langue);
+  location.reload();
+}
+/** Les titres des œuvres en anglais. Copie pour sw.js : une notification arrive même quand l'appli est fermée. */
+async function apprendreTitres() {
+  if (anglais) for (const p of plateformes.values()) {
+    anglais.apprendre(p.fiche);
+    if (oeuvres.has(p.oeuvre)) anglais.nommer(oeuvres.get(p.oeuvre).titre, p.fiche);
+  }
+  try {
+    const garde = await caches.open("seenly-langue");
+    await (anglais ? garde.put("titres", new Response(JSON.stringify([...anglais.titres]))) : garde.delete("titres"));
+  } catch (e) {
+    console.error(e); // les notifications resteront en français
+  }
+}
+
 let moi; // identifiant du membre connecté, null si personne
 const oeuvres = new Map(); // id → œuvre du catalogue commun
 const avis = new Map(); // id de l'œuvre → mon avis
@@ -477,10 +509,11 @@ addEventListener("keydown", (e) => {
 const plateformes = new Map(); // id de l'œuvre → ligne de la table plateformes
 const JOUR = 24 * 3600 * 1000;
 const SEMAINE = 7 * JOUR;
-const VERSION = 5; // des fiches, la même que dans plateformes.js
+const VERSION = 6; // des fiches, la même que dans plateformes.js
 async function lirePlateformes() {
   try {
     for (const p of lire(await base.from("plateformes").select())) plateformes.set(p.oeuvre, p);
+    await apprendreTitres();
   } catch (e) {
     console.error(e); // le classement marche sans elles
   }
@@ -494,6 +527,7 @@ async function chargerPlateformes() {
     const aChercher = [...new Set([...avis.keys(), ...envies.keys(), ...vus.keys()])].filter((id) => perimee(plateformes.get(id)));
     for (let i = 0; i < aChercher.length; i += 15) {
       for (const p of lire(await base.functions.invoke("plateformes", { body: { oeuvres: aChercher.slice(i, i + 15), numeros: Object.fromEntries(aChercher.slice(i, i + 15).filter((id) => numeros.has(id)).map((id) => [id, numeros.get(id)])) } }))) plateformes.set(p.oeuvre, p);
+      if (anglais) await apprendreTitres();
       poserPlateformes();
     }
     const deplaces = aChercher.some((id) => { const t = plateformes.get(id)?.fiche?.type; return t && oeuvres.has(id) && t !== oeuvres.get(id).type; });
@@ -531,7 +565,7 @@ function detailOu(o) {
   const p = plateformes.get(o.id);
   if (!p || (p.tmdb && !p.nom)) return []; // pas encore cherché
   if (!p.tmdb) return [el("section", {}, el("h3", {}, "Où regarder"), el("p", {}, "Titre introuvable. Retire-le, puis ajoute-le depuis la recherche."))];
-  return [vueOffres({ ...p, logos: p.fiche?.logos }, `Pour « ${p.nom} », le ${new Date(p.maj).toLocaleDateString("fr-FR")}, d'après JustWatch via TMDB. `)];
+  return [vueOffres({ ...p, logos: p.fiche?.logos }, `Pour « ${p.nom} », le ${new Date(p.maj).toLocaleDateString(LIEU)}, d'après JustWatch via TMDB. `)];
 }
 function vueOffres({ streaming, achat, logos = {}, lien }, note) {
   const logo = (nom) => logos[nom.replace(/ \(\d+\/\d+ films\)$/, "")];
@@ -545,7 +579,7 @@ function presenter(f) {
   const { prochain: p } = f;
   return [
     ...(f.genres?.length || f.resume ? [el("section", { className: "resume" }, ...(f.genres?.length ? [el("p", { className: "petit" }, f.genres.join(", "))] : []), ...(f.resume ? [el("p", {}, f.resume)] : []))] : []),
-    ...(p?.date >= dateDuJour() ? [el("p", {}, `${p.saison ? nomEpisode([p.saison, p.episode]) : p.nom === f.titre ? "Sortie" : p.nom} : ${jourDe(p.date).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" })}`)] : []),
+    ...(p?.date >= dateDuJour() ? [el("p", {}, `${p.saison ? nomEpisode([p.saison, p.episode]) : p.nom === f.titre ? "Sortie" : p.nom} : ${jourDe(p.date).toLocaleDateString(LIEU, { day: "numeric", month: "long", year: "numeric" })}`)] : []),
     ...(f.bande ? [boutonBande(f)] : []),
   ];
 }
@@ -564,7 +598,7 @@ function projeterBande(f) {
   arreterExtrait();
   $("bande").replaceChildren(
     el("button", { className: "fort", onclick: () => $("bande").close() }, "Fermer"),
-    el("iframe", { title: `Bande-annonce, ${f.titre}`, allow: "autoplay; encrypted-media; fullscreen; picture-in-picture", allowFullscreen: true, referrerPolicy: "strict-origin-when-cross-origin", src: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(f.bande)}?autoplay=1&playsinline=1&rel=0&hl=fr` }));
+    el("iframe", { title: `Bande-annonce, ${f.titre}`, allow: "autoplay; encrypted-media; fullscreen; picture-in-picture", allowFullscreen: true, referrerPolicy: "strict-origin-when-cross-origin", src: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(f.bande)}?autoplay=1&playsinline=1&rel=0&hl=${anglais ? "en" : "fr"}` }));
   $("bande").showModal();
 }
 document.body.append(el("dialog", { id: "bande", "aria-label": "Bande-annonce", onclose: () => $("bande").replaceChildren(), onclick: (e) => e.target === e.currentTarget && e.target.close() }));
@@ -1377,7 +1411,7 @@ function poserNoms(id) {
     n.textContent = n.dataset.date ? texteDate(id, [s, e]) : detailEpisode(id, [s, e])?.nom ?? n.textContent;
   }
 }
-const texteDate = (id, e) => { const d = detailEpisode(id, e)?.date; return d ? jourDe(d).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }) : ""; };
+const texteDate = (id, e) => { const d = detailEpisode(id, e)?.date; return d ? jourDe(d).toLocaleDateString(LIEU, { day: "numeric", month: "long", year: "numeric" }) : ""; };
 const jourDe = (date) => new Date(`${date}T12:00`);
 
 /** Coche ou décoche tout de suite, puis enregistre. `quand` vide : vu avant d'être noté ici. */
@@ -1507,8 +1541,8 @@ function situer(o) {
 function sortie(o) {
   const { prochain: p } = fiche(o.id);
   const jour = jourDe(p.date), dans = Math.round((jour - jourDe(dateDuJour())) / JOUR);
-  const quand = dans === 0 ? "Aujourd'hui" : dans === 1 ? "Demain" : dans < 7 ? jour.toLocaleDateString("fr-FR", { weekday: "long" }) : dans < 60 ? `Dans ${dans} jours` : jour.getFullYear() === new Date().getFullYear() ? "" : String(jour.getFullYear());
-  return el("li", {}, el("time", { dateTime: p.date }, el("b", {}, jour.getDate()), jour.toLocaleDateString("fr-FR", { month: "short" })),
+  const quand = dans === 0 ? "Aujourd'hui" : dans === 1 ? "Demain" : dans < 7 ? jour.toLocaleDateString(LIEU, { weekday: "long" }) : dans < 60 ? `Dans ${dans} jours` : jour.getFullYear() === new Date().getFullYear() ? "" : String(jour.getFullYear());
+  return el("li", {}, el("time", { dateTime: p.date }, el("b", {}, jour.getDate()), jour.toLocaleDateString(LIEU, { month: "short" })),
     titreSimple(o, [p.saison ? nomEpisode([p.saison, p.episode]) : p.nom === o.titre ? "Film" : `Film : ${p.nom}`, quand && quand[0].toUpperCase() + quand.slice(1)].filter(Boolean).join(". ")), vignette(o));
 }
 
@@ -1630,11 +1664,11 @@ function boutonInviter() {
   const url = `${location.origin}${location.pathname}?invitation=${motInvitation}`, text = "Rejoins-moi sur Seenly : on y partage les films et séries qu'on a vus.";
   const envoyerLien = async () => {
     try {
-      if (navigator.share) return await navigator.share({ text, url });
+      if (navigator.share) return await navigator.share({ text: local(text), url });
       await navigator.clipboard.writeText(`${text}\n${url}`);
       dire("Invitation copiée ✓ Colle-la dans un message.");
     } catch (e) {
-      if (e.name !== "AbortError") prompt("Copie ce lien et envoie-le à ton ami :", url); // AbortError : partage annulé
+      if (e.name !== "AbortError") prompt(local("Copie ce lien et envoie-le à ton ami :"), url); // AbortError : partage annulé
     }
   };
   return [el("button", { className: "inviter", onclick: envoyerLien }, "Inviter un ami")];
@@ -1666,7 +1700,7 @@ function vueMesAmis() {
     ...partie("Demandes reçues", recues(), demandeRecue),
     el("section", {}, el("h3", {}, "Ajouter un ami"), el("label", { htmlFor: "champ-ami" }, "Cherche son pseudo sur Seenly. Vous serez amis dès que ta demande sera acceptée."), champAmi, trouvesAmis),
     ...partie("Demandes envoyées", envoyees(), (m) => personne(m, "Pas encore de réponse", ["Annuler", () => oterLien(m, "Demande annulée.")])),
-    ...partie(`Amis (${membres.length})`, membres, (m) => personne(m, nomDe(m.id), ["Retirer", () => (confirm(`Retirer ${m.pseudo} de tes amis ?`) ? oterLien(m, `${m.pseudo} n'est plus dans tes amis.`) : "")])))];
+    ...partie(`Amis (${membres.length})`, membres, (m) => personne(m, nomDe(m.id), ["Retirer", () => (confirm(local(`Retirer ${m.pseudo} de tes amis ?`)) ? oterLien(m, `${m.pseudo} n'est plus dans tes amis.`) : "")])))];
 }
 /** Relit mes liens et tout ce qui parlait de mes amis. */
 async function relireAmis() {
@@ -2164,7 +2198,7 @@ function avisAmi(siens) {
 /** Par jour : épisodes cochés, regroupés par saison, et titres ajoutés (historique.sql). */
 const nomJour = (jour) => {
   const il_y_a = Math.round((jourDe(dateDuJour()) - jourDe(jour)) / JOUR);
-  return il_y_a <= 0 ? "Aujourd'hui" : il_y_a === 1 ? "Hier" : jourDe(jour).toLocaleDateString("fr-FR", { day: "numeric", month: "long", ...(jour.slice(0, 4) !== dateDuJour().slice(0, 4) && { year: "numeric" }) });
+  return il_y_a <= 0 ? "Aujourd'hui" : il_y_a === 1 ? "Hier" : jourDe(jour).toLocaleDateString(LIEU, { day: "numeric", month: "long", ...(jour.slice(0, 4) !== dateDuJour().slice(0, 4) && { year: "numeric" }) });
 };
 const resumerVus = (liste, id) => {
   const { films } = fiche(id);
@@ -2201,7 +2235,7 @@ function compter(noms) {
   for (const nom of noms) n.set(nom, (n.get(nom) ?? 0) + 1);
   return [...n].sort((a, b) => b[1] - a[1]);
 }
-const pluriel = (n, nom) => `${n.toLocaleString("fr-FR")} ${nom}${n > 1 ? "s" : ""}`;
+const pluriel = (n, nom) => `${n.toLocaleString(LIEU)} ${nom}${n > 1 ? "s" : ""}`;
 function dureeTotale(minutes) {
   const h = Math.round(minutes / 60), j = Math.floor(h / 24);
   return minutes < 60 ? `${minutes} min` : j < 2 ? `${h} h` : `${j} jours${h % 24 ? ` et ${h % 24} h` : ""}`;
@@ -2258,7 +2292,7 @@ function vueProfil() {
     ...(s.films + s.series ? [el("div", { className: "temps" }, el("p", {}, el("strong", {}, dureeTotale(s.films + s.series)), " devant l'écran, environ"),
       el("p", { className: "petit" }, [s.films && `Films : ${dureeTotale(s.films)}`, s.series && `Épisodes : ${dureeTotale(s.series)}`].filter(Boolean).join(". ") + "."),
       ...(s.sansEpisode ? [el("p", { className: "petit" }, `Sans compter ${s.sansEpisode > 1 ? `${s.sansEpisode} séries dont tu n'as pas coché les épisodes. ` : "une série dont tu n'as pas coché les épisodes. "}`, el("button", { className: "lien", onclick: () => aller({ vue: A_VOIR }) }, "Les cocher"))] : []))] : []),
-    el("dl", { className: "comptes" }, ...[...TYPES.map((t) => [nomType(t), mesAvis(t).length]), ["Épisodes", s.episodes]].filter(([, n]) => n).map(([nom, n]) => el("div", {}, el("dt", {}, nom), el("dd", {}, n.toLocaleString("fr-FR"))))),
+    el("dl", { className: "comptes" }, ...[...TYPES.map((t) => [nomType(t), mesAvis(t).length]), ["Épisodes", s.episodes]].filter(([, n]) => n).map(([nom, n]) => el("div", {}, el("dt", {}, nom), el("dd", {}, n.toLocaleString(LIEU))))),
     ...(mesPremiers().length ? [partie("Tes numéros 1", el("div", { className: "numeros" }, ...mesPremiers().map((o) => survolerAffiche(el("button", { onclick: () => aller({ ecran: FICHE, id: o.id }) }, photo(fiche(o.id).affiche, 185), el("small", {}, o.titre)), o.titre, () => fiche(o.id)))))] : []),
     ...(s.genres.length ? [partie("Tes genres", barres(s.genres))] : []),
     ...gens(s.auteurs, "Derrière la caméra"), ...gens(s.acteurs, "Tes acteurs et actrices"),
@@ -2580,9 +2614,9 @@ function vueAccueil() {
   poserBarre();
   return [el("h2", {}, "Qu'as-tu déjà vu ?"), el("p", {}, "Touche tout ce que tu as vu, même en partie.", ...(avis.size ? [" Un titre manque ? ", el("button", { className: "lien", onclick: ouvrirRecherche }, "Cherche-le par son nom"), "."] : [" Le reste se cherche plus tard, par son titre."])),
     el("div", { className: "types", role: "group", "aria-label": "Catégorie" }, ...TYPES.map((t) => el("button", { "aria-pressed": t === type, onclick: () => { accueil.type = t; if (!rayonsDe(t).includes(rayon)) accueil.rayon = ""; afficher(); $("volet").querySelector(".types [aria-pressed=true]").focus({ preventScroll: true }); } }, nomType(t)))),
-    el("div", { className: "rayons", role: "group", "aria-label": "Genre" }, ...rayonsDe(type).map((r) => el("button", { "aria-pressed": r === rayon, onclick: () => { // sans refaire la rangée : elle garde son défilement
+    el("div", { className: "rayons", role: "group", "aria-label": "Genre" }, ...rayonsDe(type).map((r) => el("button", { value: r, "aria-pressed": r === rayon, onclick: () => { // sans refaire la rangée : elle garde son défilement
       accueil.rayon = r;
-      for (const b of $("volet").querySelectorAll(".rayons button")) b.ariaPressed = b.textContent === (r || "Tous");
+      for (const b of $("volet").querySelectorAll(".rayons button")) b.ariaPressed = b.value === r;
       accueil.listes.has(cleListe()) ? poserConnus() : chargerConnus();
     } }, r || "Tous"))),
     grille, suiteGrille, barre];
@@ -3037,6 +3071,10 @@ for (const bouton of document.querySelectorAll(".installer")) {
   };
 }
 /** Corriger son prénom, son nom, ou changer de mot de passe. */
+for (const b of document.querySelectorAll(".langue button")) {
+  b.ariaPressed = (b.value === "en") === !!anglais;
+  b.onclick = () => b.ariaPressed === "false" && changerLangue(b.value);
+}
 $("mes-infos").onclick = () => {
   $("compte").open = false;
   const fenetre = $("question"), { prenom = "", nom = "" } = identites.get(moi) ?? {};

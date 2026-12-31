@@ -275,6 +275,24 @@ test("catégories : animés japonais et leurs films, films d'animation et Ghibli
   assert.deepEqual((await (await demander({ recherche: "film" })).json()).map((x) => x.type), ["Dessins animés", "Animés", "Dessins animés"]);
 });
 
+test("anglais : titre, affiche et résumé à côté du français, qui reste celui de la base", async (t) => {
+  const fr = { ...FR("Netflix"), title: "Le Voyage de Chihiro", poster_path: "/fr.jpg", overview: "Une fillette", release_date: "2001-07-20" }, en = { title: "Spirited Away", poster_path: "/en.jpg", overview: "A girl", videos: { results: [{ site: "YouTube", type: "Trailer", iso_639_1: "en", key: "k", published_at: "" }] } };
+  const appels = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const u = String(url);
+    appels.push(u);
+    const f = u.includes("language=en-US") ? en : fr;
+    return Response.json(u.includes("/membres") ? [] : u.includes("/search/multi") ? { results: [{ id: 129, media_type: "movie", genre_ids: [], original_language: "en", ...f }] } : f);
+  });
+  const { fiche } = await lireOffres("movie", 129);
+  assert.deepEqual([fiche.titre, fiche.affiche, fiche.en], ["Le Voyage de Chihiro", "/fr.jpg", { titre: "Spirited Away", affiche: "/en.jpg", resume: "A girl", bande: "k" }]);
+  const [trouve] = await (await demander({ recherche: "chihiro", langue: "en" })).json();
+  assert.deepEqual([trouve.titre, trouve.en], ["Le Voyage de Chihiro", { titre: "Spirited Away", affiche: "/en.jpg", resume: "A girl" }]);
+  appels.length = 0;
+  assert.equal((await (await demander({ recherche: "chihiro" })).json())[0].en, undefined);
+  assert(!appels.some((u) => u.includes("en-US"))); // rien de plus pour ceux qui restent en français
+});
+
 test("accueil : titres connus par catégorie, une affiche par saga, gardés pour le suivant", async (t) => {
   const appels = reseau(t, {
     "https://base/rest/v1/membres": [{ id: "x" }],

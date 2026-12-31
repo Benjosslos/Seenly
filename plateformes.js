@@ -6,7 +6,7 @@ const env = (nom) => (globalThis.Deno ? Deno.env.get(nom) : process.env[nom]);
 const GENRES = { Films: ["movie"], Séries: ["tv"], Animés: ["tv", "movie"], "Dessins animés": ["movie"] };
 const JOUR = 24 * 3600 * 1000;
 const SEMAINE = 7 * JOUR;
-const VERSION = 5; // à augmenter quand decrire() change : les fiches déjà en base sont refaites. Même numéro dans app.js.
+const VERSION = 6; // à augmenter quand decrire() change : les fiches déjà en base sont refaites. Même numéro dans app.js.
 const VARIANTE = / ((standard )?with ads|amazon channel|apple tv channel)$/i;
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
 const nomCourt = (nom) => nom.trim().replace(/^(Animation|Anime) Digital Network/, "ADN").replace(/^Paramount Plus/, "Paramount+");
@@ -48,6 +48,25 @@ export async function chercher(genres, titre, { annee, animation } = {}) {
 
 // --- Fiche d'un titre : images, équipe, bande-annonce, saisons ---
 
+/** L'appli reste en français dans la base ; `en` donne à côté ce que TMDB a en anglais, pour ceux qui la lisent en anglais (anglais.js). */
+const EN = { language: "en-US" };
+const versAnglais = (r) => Object.fromEntries(Object.entries({ titre: r.title ?? r.name, affiche: r.poster_path, resume: r.overview }).filter(([, x]) => x));
+/** Ajoute `en` à des titres lus dans une liste. `chemin` : la même liste, relue en anglais. Sans elle, ils restent en français. */
+async function traduire(titres, chemin, params, media_type) {
+  const { results } = await tmdb(chemin, { ...params, ...EN }).catch((e) => console.error(e.message) ?? { results: [] });
+  const lus = new Map(results.map((r) => [`${r.media_type ?? media_type}/${r.id}`, versAnglais(r)]));
+  return titres.map((t) => (lus.has(t.tmdb) ? { ...t, en: lus.get(t.tmdb) } : t));
+}
+async function ficheAnglaise(cle, recu) {
+  try {
+    const f = await tmdb(cle, { append_to_response: "videos", ...EN }), saga = f.belongs_to_collection;
+    return { en: { ...versAnglais(f), bande: (await premiereLisible(bandesDe({ videos: f.videos ?? { results: [] } }, "en"))) ?? undefined }, saga: saga && recu.belongs_to_collection && { nom: nomSaga(saga) } };
+  } catch (e) {
+    console.error(e.message);
+    return {};
+  }
+}
+
 /** Tout ce que decrire() lit, en une demande. `cle` : « movie/27205 » ou « tv/1396 ». */
 const detailler = (cle) =>
   tmdb(cle, { append_to_response: "watch/providers,credits,videos" + (cle.startsWith("movie/") ? ",release_dates" : ""), include_video_language: "fr,en,null" });
@@ -56,8 +75,8 @@ const auteurDe = (f) => f.created_by?.[0] ?? f.credits.crew.find((c) => c.job ==
 const nomsGenres = (f) => f.genres.filter((g) => g.id !== ANIMATION).map((g) => GENRES_FR[g.name] ?? g.name);
 
 /** Bandes-annonces sur YouTube : en français d'abord, et les plus anciennes, qui n'en disent pas trop sur la suite d'une série. */
-function bandesDe(f) {
-  const rang = (v) => [v.type !== "Trailer", v.iso_639_1 !== "fr", !v.official].map(Number).join("") + v.published_at;
+function bandesDe(f, langue = "fr") {
+  const rang = (v) => [v.type !== "Trailer", v.iso_639_1 !== langue, !v.official].map(Number).join("") + v.published_at;
   return f.videos.results.filter((v) => v.site === "YouTube" && ["Trailer", "Teaser"].includes(v.type)).sort((a, b) => rang(a).localeCompare(rang(b))).map((v) => v.key);
 }
 /** Première vidéo encore en ligne et lisible hors de YouTube, parmi trois. Si YouTube ne répond pas, on la garde. */
@@ -111,14 +130,18 @@ export function decrire(f) {
 
 /** Films d'une saga dont la date est connue, dans l'ordre de sortie. Leur rang sert à les cocher, comme des épisodes. */
 async function filmsDe(saga) {
-  const [{ parts }, ...ajouts] = await Promise.all([tmdb(`collection/${saga}`), ...(HORS_SAGA[saga] ?? []).map((id) => tmdb(`movie/${id}`))]);
+  const lireFilms = (langue) => Promise.all([tmdb(`collection/${saga}`, langue), ...(HORS_SAGA[saga] ?? []).map((id) => tmdb(`movie/${id}`, langue))]);
+  const [[{ parts }, ...ajouts], anglais] = await Promise.all([lireFilms(), lireFilms(EN).catch(() => [{ parts: [] }])]);
+  const en = new Map([...anglais[0].parts, ...anglais.slice(1)].map((p) => [p.id, versAnglais(p)]));
   const films = [...parts, ...ajouts.filter((a) => !parts.some((p) => p.id === a.id))].filter((p) => p.release_date);
-  return films.sort((a, b) => a.release_date.localeCompare(b.release_date)).map((p) => ({ id: p.id, nom: p.title, date: p.release_date, affiche: p.poster_path ?? null }));
+  return films.sort((a, b) => a.release_date.localeCompare(b.release_date)).map((p) => ({ id: p.id, nom: p.title, date: p.release_date, affiche: p.poster_path ?? null, ...(en.get(p.id)?.titre && { en: { nom: en.get(p.id).titre, affiche: en.get(p.id).affiche } }) }));
 }
 /** Offres France d'un film, d'une série, ou de chaque film sorti d'une saga. Offre undefined : rien de disponible. */
 export async function lireOffres(genre, id, saga) {
   const recu = await detailler(`${genre}/${id}`);
-  const fiche = { ...decrire(recu), bande: await premiereLisible(bandesDe(recu)) };
+  const [bande, { en, saga: sagaEn }] = await Promise.all([premiereLisible(bandesDe(recu)), ficheAnglaise(`${genre}/${id}`, recu)]);
+  const fiche = { ...decrire(recu), bande, ...(en && { en }) };
+  if (sagaEn) fiche.saga.en = sagaEn;
   const seul = { nom: fiche.titre + (fiche.annee && ` (${fiche.annee})`), offres: [recu["watch/providers"].results.FR], fiche };
   if (!saga || !recu.belongs_to_collection) return seul;
 
@@ -154,23 +177,25 @@ const logosDe = (offres) =>
   Object.fromEntries(offres.flatMap((o) => ["flatrate", "free", "ads", "rent", "buy"].flatMap((t) => o?.[t] ?? [])).map((p) => [nomCourt(p.provider_name), p.logo_path]));
 
 /** Épisodes d'une saison. `cle` : numéro TMDB de la série et de la saison, « 1396/2 ». */
-async function lireSaison(cle) {
-  const [serie, saison] = cle.split("/");
-  const { name, episodes } = await tmdb(`tv/${serie}/season/${saison}`);
-  return { nom: name, episodes: episodes.map((e) => ({ n: e.episode_number, nom: e.name, date: e.air_date, minutes: e.runtime, image: e.still_path, resume: e.overview })) };
+async function lireSaison(cle, langue) {
+  const [serie, saison] = cle.split("/"), chemin = `tv/${serie}/season/${saison}`;
+  const [{ name, episodes }, anglais] = await Promise.all([tmdb(chemin), langue === "en" ? tmdb(chemin, EN).catch(() => null) : null]);
+  const en = new Map(anglais?.episodes.map((e) => [e.episode_number, { nom: e.name, resume: e.overview }]));
+  return { nom: name, episodes: episodes.map((e) => ({ ...(en.has(e.episode_number) && { en: en.get(e.episode_number) }), n: e.episode_number, nom: e.name, date: e.air_date, minutes: e.runtime, image: e.still_path, resume: e.overview })) };
 }
 
 /** Films et séries dont le nom ressemble à `texte`, chacun rangé dans sa catégorie. Ceux qui ont une affiche d'abord. */
-async function rechercher(texte) {
+async function rechercher(texte, langue) {
   const { results } = await tmdb("search/multi", { query: texte });
   if (results.some((r) => r.media_type === "movie" && r.original_language === "ja")) await lireGhibli();
-  return results
+  const trouves = results
     .filter((r) => r.media_type === "movie" || r.media_type === "tv")
     .map((r) => ({
       tmdb: `${r.media_type}/${r.id}`, type: typeDe(r), titre: r.title ?? r.name,
       annee: (r.release_date ?? r.first_air_date ?? "").slice(0, 4), affiche: r.poster_path ?? null, fond: r.backdrop_path ?? null, resume: r.overview ?? "",
     }))
     .sort((a, b) => !a.affiche - !b.affiche);
+  return langue === "en" ? traduire(trouves, "search/multi", { query: texte }) : trouves;
 }
 /** Fiche complète d'un titre qui n'est pas forcément dans le catalogue. `cle` : « movie/27205 ». */
 async function ficheSeule(cle) {
@@ -287,7 +312,7 @@ const ABANDON = "Abandonné"; // réponse du questionnaire, comme dans app.js
  * À plusieurs, chaque avis porte son `membre` : neuf titres au plus, que personne n'a vus, et `pour` : membre → son titre préféré le plus proche.
  * `sauf` : numéros des cartes déjà passées, comme « movie/27205 ».
  */
-export async function conseiller(type, avis, sauf = []) {
+export async function conseiller(type, avis, sauf = [], langue) {
   const cle = (a) => a.oeuvres.plateformes?.tmdb && `${a.oeuvres.plateformes.genre}/${a.oeuvres.plateformes.tmdb}`;
   const vus = new Set([...avis.map(cle), ...SUITES, ...sauf]);
   const titres = avis.map((a) => mots(nomSeul(a.oeuvres.titre)));
@@ -361,7 +386,8 @@ export async function conseiller(type, avis, sauf = []) {
   );
   const sagas = new Set();
   const uniques = fiches.filter(Boolean).filter((f) => !(f.saga && sagas.has(f.saga.id)) && sagas.add(f.saga?.id));
-  return (groupe ? uniques.slice(0, 9) : varier(uniques.slice(0, 16))).map(({ source: _, ...f }) => f);
+  const choix = (groupe ? uniques.slice(0, 9) : varier(uniques.slice(0, 16))).map(({ source: _, ...f }) => f);
+  return langue === "en" ? Promise.all(choix.map(async (f) => ({ ...f, en: (await ficheAnglaise(f.tmdb, {})).en }))) : choix;
 }
 
 // --- Fonction Supabase ---
@@ -397,12 +423,13 @@ const lireBase = (demande, chemin) =>
  * { saisons: ["1396/2"] } : renvoie les épisodes de ces saisons, dans le même ordre ; null si l'une d'elles manque.
  * { conseils: "Films", sauf: ["movie/27205"] } : renvoie les conseils du membre dans cette catégorie.
  * Avec en plus { avec: [membres] } : titres à regarder ensemble.
+ * Avec { langue: "en" }, les titres portent aussi `en` : { titre, affiche, resume } en anglais.
  * { cle: true } : clé publique pour s'abonner aux notifications. { essai: true } : m'envoie une notification.
  * { prevenir: { auteur, oeuvre } } : prévient cet ami de ma réaction. { prevenir: { ami } } : de ma demande, ou de mon accord. { populaires: catégorie, page, rayon } : les titres les plus connus, d'un genre ou récents si `rayon` est donné. { sorties: jeton } : annonce les sorties du jour ; appelé chaque soir par notifications.sql.
  */
 export async function servir(demande) {
   if (demande.method === "OPTIONS") return repondre({});
-  const { oeuvres, numeros = {}, saisons, recherche, fiche, conseils, sauf = [], avec = [], cle, essai, prevenir, sorties, populaires: type, page = 1, rayon = "" } = (await demande.json().catch(() => null)) ?? {};
+  const { oeuvres, numeros = {}, saisons, recherche, fiche, conseils, sauf = [], avec = [], cle, essai, prevenir, sorties, populaires: type, page = 1, rayon = "", langue } = (await demande.json().catch(() => null)) ?? {};
   const saufValable = Array.isArray(sauf) && sauf.length <= 1000 && sauf.every((s) => CLE.test(s));
   const avecValable = Array.isArray(avec) && avec.length <= 6 && avec.every((m) => MEMBRE.test(m));
   if (typeof sorties === "string" && MEMBRE.test(sorties)) return servirSorties(sorties);
@@ -410,10 +437,10 @@ export async function servir(demande) {
   if (essai === true) return servirReception(demande, async (membre) => [{ membre, titre: "C'est activé ✓", texte: "Tu seras prévenu ici.", lien: "avoir" }]);
   if (MEMBRE.test(prevenir?.ami)) return servirReception(demande, (membre) => annoncerAmi(demande, membre, prevenir.ami));
   if (MEMBRE.test(prevenir?.auteur) && Number.isSafeInteger(prevenir.oeuvre)) return servirReception(demande, (membre) => annoncerReaction(demande, membre, prevenir));
-  if (Object.hasOwn(GENRES, type ?? "") && Number.isSafeInteger(page) && page > 0 && page <= 20 && (rayon === "" || Object.hasOwn(RAYONS, rayon))) return servirMembre(demande, () => populaires(type, page, rayon));
-  if (Object.hasOwn(GENRES, conseils ?? "") && saufValable && avecValable) return servirConseils(demande, conseils, sauf, avec);
-  if (Array.isArray(saisons) && saisons.length && saisons.length <= 20 && saisons.every((s) => /^\d{1,9}\/\d{1,4}$/.test(s))) return servirSaisons(demande, saisons);
-  if (typeof recherche === "string" && recherche.trim().length > 1 && recherche.length <= 120) return servirMembre(demande, () => rechercher(recherche.trim()));
+  if (Object.hasOwn(GENRES, type ?? "") && Number.isSafeInteger(page) && page > 0 && page <= 20 && (rayon === "" || Object.hasOwn(RAYONS, rayon))) return servirMembre(demande, () => populaires(type, page, rayon, langue === "en" ? "en" : ""));
+  if (Object.hasOwn(GENRES, conseils ?? "") && saufValable && avecValable) return servirConseils(demande, conseils, sauf, avec, langue);
+  if (Array.isArray(saisons) && saisons.length && saisons.length <= 20 && saisons.every((s) => /^\d{1,9}\/\d{1,4}$/.test(s))) return servirSaisons(demande, saisons, langue);
+  if (typeof recherche === "string" && recherche.trim().length > 1 && recherche.length <= 120) return servirMembre(demande, () => rechercher(recherche.trim(), langue));
   if (typeof fiche === "string" && CLE.test(fiche)) return servirMembre(demande, () => ficheSeule(fiche));
   const numerosValables = numeros && typeof numeros === "object" && Object.values(numeros).every((n) => typeof n === "string" && CLE.test(n));
   if (!Array.isArray(oeuvres) || !oeuvres.length || oeuvres.length > 15 || !oeuvres.every(Number.isSafeInteger) || !numerosValables) return repondre({ erreur: "Demande non valable" }, 400);
@@ -464,8 +491,8 @@ const RAYONS = {
   Thriller: [53], Horreur: [27], Romance: [10749], Aventure: [12, 10759], Famille: [10751, 10751], Histoire: [36], Guerre: [10752, 10768], Documentaire: [99, 99],
 };
 const connus = new Map(); // « type/rayon/page » → titres, les mêmes pour tous, gardés un jour
-async function populaires(type, page, rayon = "") {
-  const cle = `${type}/${rayon}/${page}`;
+async function populaires(type, page, rayon = "", langue = "") {
+  const cle = `${type}/${rayon}/${page}/${langue}`;
   if (connus.get(cle)?.quand > Date.now() - JOUR) return connus.get(cle).titres;
   if (type.includes("nimés")) await lireGhibli();
   const filtre = type.includes("nimés") ? { with_genres: ANIMATION, ...(type === "Animés" && { with_original_language: "ja" }) } : type === "Films" ? { without_genres: ANIMATION } : {}; // une série peut être animée
@@ -487,7 +514,11 @@ async function populaires(type, page, rayon = "") {
     return parts.filter((p) => p.release_date && p.release_date <= aujourdhui()).length < 2 ? seul : { ...seul, titre: `${nomSaga(saga)} (saga)`, affiche: saga.poster_path ?? seul.affiche, saga: saga.id };
   }));
   const vues = new Set();
-  const uniques = titres.filter((t) => !t.saga || (!vues.has(t.saga) && vues.add(t.saga)));
+  let uniques = titres.filter((t) => !t.saga || (!vues.has(t.saga) && vues.add(t.saga)));
+  if (langue === "en") uniques = await Promise.all(uniques.map(async (t) => {
+    const f = await tmdb(t.saga ? `collection/${t.saga}` : t.tmdb, EN).catch(() => null);
+    return f ? { ...t, en: { ...versAnglais(f), ...(t.saga && { titre: `${nomSaga(f)} (saga)` }) } } : t;
+  }));
   connus.set(cle, { quand: Date.now(), titres: uniques });
   return uniques;
 }
@@ -502,9 +533,9 @@ async function servirMembre(demande, action) {
   }
 }
 
-async function servirSaisons(demande, saisons) {
+async function servirSaisons(demande, saisons, langue) {
   if (!(await lireBase(demande, "membres?select=id&limit=1")).ok) return repondre({ erreur: "Accès refusé" }, 401);
-  const lues = await Promise.all(saisons.map((s) => lireSaison(s).catch((e) => console.error(e.message) ?? null)));
+  const lues = await Promise.all(saisons.map((s) => lireSaison(s, langue).catch((e) => console.error(e.message) ?? null)));
   return lues.some(Boolean) ? repondre(lues) : repondre({ erreur: "TMDB ne répond pas" }, 502);
 }
 
@@ -517,7 +548,7 @@ function membreDe(demande) {
   }
 }
 
-async function servirConseils(demande, type, sauf, avec) {
+async function servirConseils(demande, type, sauf, avec, langue) {
   const membre = membreDe(demande);
   if (!membre) return repondre({ erreur: "Accès refusé" }, 401);
   const moi = encodeURIComponent(membre), oeuvre = "oeuvres(titre,type,plateformes(genre,tmdb))";
@@ -527,7 +558,7 @@ async function servirConseils(demande, type, sauf, avec) {
   ]);
   if (!lectures.every((l) => l.ok)) return repondre({ erreur: "Accès refusé" }, 401);
   try {
-    return repondre(await conseiller(type, (await Promise.all(lectures.map((l) => l.json()))).flat(), sauf));
+    return repondre(await conseiller(type, (await Promise.all(lectures.map((l) => l.json()))).flat(), sauf, langue));
   } catch (e) {
     console.error(e.message);
     return repondre({ erreur: "TMDB ne répond pas" }, 502);
