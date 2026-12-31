@@ -3172,6 +3172,21 @@ async function lever(cible, titre, suite, couleur = document.body.style.getPrope
   await fini;
 }
 const leverEntree = () => lever(0.86, "#entree h1", "#entree .ecran > :not(h1)", "rgb(246,241,234)");
+/** Première visite sur cet appareil : la langue d'abord. Renvoie faux si elle est déjà choisie. */
+function demanderLangue(id) {
+  if (localStorage.getItem(LANGUE)) return false;
+  info("");
+  $("connexion").hidden = true;
+  $("choix-langue").hidden = false;
+  for (const b of $("choix-langue").querySelectorAll("button")) b.onclick = () => {
+    if (b.value === "en") return changerLangue("en");
+    localStorage.setItem(LANGUE, "fr");
+    moi = undefined; // sinon entrer() croit avoir déjà fini
+    entrer(id);
+  };
+  leverEntree();
+  return true;
+}
 async function entrer(id) {
   if (id === moi) return;
   moi = id;
@@ -3222,7 +3237,9 @@ async function entrer(id) {
   $("verification").hidden = !attendu;
   if (attendu) $("email").value = attendu;
   $("code").value = "";
+  $("choix-langue").hidden = true;
   if (id === null) {
+    if (!attendu && !refusEntree && demanderLangue(id)) return;
     proposerGoogle();
     info(attendu ? `Code envoyé à ${attendu}. Regarde aussi dans les spams.` : refusEntree?.startsWith("otp") ? "Ce lien a expiré ou a déjà servi. Demandes-en un nouveau."
       : refusEntree ? (INVITATION ? "Google n'a pas pu créer ton compte. Réessaie, ou tape ton adresse e-mail pour recevoir un code." : "Cette adresse Google n'a pas encore de compte. Pour t'inscrire, ouvre le lien d'invitation reçu d'un ami et touche « Continuer avec Google ».")
@@ -3247,6 +3264,7 @@ async function entrer(id) {
       return await ouvrir();
     }
     info("");
+    if (!membre && demanderLangue(id)) return;
     const parGoogle = !!session.data.session?.user.app_metadata?.providers?.includes("google"); // pas besoin d'un mot de passe de plus
     $("nouveau-passe").required = !parGoogle;
     $("nouveau-passe").closest("label").hidden = $("voir-passe").closest("label").hidden = parGoogle;

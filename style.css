@@ -126,6 +126,9 @@ summary{cursor:pointer}
 #entree .langue{justify-content:center;margin-top:.4rem}
 #entree .langue button{flex:none;background:none;color:var(--nuit);text-decoration:underline;text-underline-offset:.3em}#entree .langue [aria-pressed=true]{text-decoration:none;opacity:.65}
 
+#choix-langue{display:grid;gap:.9rem;text-align:center}#choix-langue[hidden]{display:none}#choix-langue h2{margin-top:1.4rem}#choix-langue button{min-height:3.4rem;border-radius:99px;background:#fff;border:1px solid #747775;color:#1f1f1f;font-size:1.1rem}
+#entree:has(#choix-langue:not([hidden])) :is(.but-invitation,.installer,.langue){display:none}
+
 /* La toile */
 #toile{position:relative;height:min(100vw,52dvh);overflow:hidden;clip-path:polygon(0 0,100% 0,100% 100%,50% 97.5%,0 100%);view-transition-name:toile}
 .projection{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 25%;opacity:0;transition:opacity .6s}
