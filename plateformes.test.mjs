@@ -287,7 +287,20 @@ test("accueil : titres connus par catégorie, une affiche par saga, gardés pour
   const n = appels.length;
   await demander({ populaires: "Films" });
   assert.equal(appels.length, n + 1); // le contrôle du membre, sans rappeler TMDB
-  for (const corps of [{ populaires: "constructor" }, { populaires: "Films", page: 0 }, { populaires: "Films", page: "1" }, { populaires: "Films", page: 21 }]) assert.equal((await demander(corps)).status, 400);
+  for (const corps of [{ populaires: "constructor" }, { populaires: "Films", page: 0 }, { populaires: "Films", page: "1" }, { populaires: "Films", page: 21 }, { populaires: "Films", rayon: "constructor" }]) assert.equal((await demander(corps)).status, 400);
+});
+
+test("catalogue : un genre ou les sorties récentes, sans mélanger les rayons", async (t) => {
+  const r = (id) => ({ id, title: `T${id}`, name: `T${id}`, genre_ids: [16, 35], original_language: "en", poster_path: "/a.jpg", vote_count: 9, release_date: "2020-01-01" });
+  const appels = reseau(t, { "https://base/rest/v1/membres": [{ id: "moi" }], "https://api.themoviedb.org/3/discover": { results: [r(1)] }, "https://api.themoviedb.org/3/movie/": { belongs_to_collection: null } });
+  const lire = async (corps) => { appels.length = 0; const x = await (await demander(corps)).json(); return [x.length, appels.filter((a) => a.url.includes("/discover/")).map((a) => a.url)]; };
+  const [, comedies] = await lire({ populaires: "Dessins animés", rayon: "Comédie" });
+  assert(comedies.length === 2 && comedies.every((u) => u.includes("with_genres=16,35")));
+  const [, peur] = await lire({ populaires: "Dessins animés", rayon: "Horreur" });
+  assert(peur.length === 1 && peur[0].includes("discover/movie"));
+  const [, recents] = await lire({ populaires: "Films", rayon: "Récents" });
+  assert.match(recents[0], /primary_release_date\.gte=20\d\d-/);
+  assert.deepEqual((await lire({ populaires: "Films", rayon: "Récents" }))[1], []); // gardé pour le suivant
 });
 
 test("fiche seule, et numéro choisi dans la recherche plutôt que le premier titre du même nom", async (t) => {

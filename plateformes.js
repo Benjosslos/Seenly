@@ -382,11 +382,11 @@ const lireBase = (demande, chemin) =>
  * { conseils: "Films", sauf: ["movie/27205"] } : renvoie les conseils du membre dans cette catégorie.
  * Avec en plus { avec: [membres] } : titres à regarder ensemble.
  * { cle: true } : clé publique pour s'abonner aux notifications. { essai: true } : m'envoie une notification.
- * { prevenir: { auteur, oeuvre } } : prévient cet ami de ma réaction. { prevenir: { ami } } : de ma demande, ou de mon accord. { populaires: catégorie, page } : les titres les plus connus. { sorties: jeton } : annonce les sorties du jour ; appelé chaque soir par notifications.sql.
+ * { prevenir: { auteur, oeuvre } } : prévient cet ami de ma réaction. { prevenir: { ami } } : de ma demande, ou de mon accord. { populaires: catégorie, page, rayon } : les titres les plus connus, d'un genre ou récents si `rayon` est donné. { sorties: jeton } : annonce les sorties du jour ; appelé chaque soir par notifications.sql.
  */
 export async function servir(demande) {
   if (demande.method === "OPTIONS") return repondre({});
-  const { oeuvres, numeros = {}, saisons, recherche, fiche, conseils, sauf = [], avec = [], cle, essai, prevenir, sorties, populaires: type, page = 1 } = (await demande.json().catch(() => null)) ?? {};
+  const { oeuvres, numeros = {}, saisons, recherche, fiche, conseils, sauf = [], avec = [], cle, essai, prevenir, sorties, populaires: type, page = 1, rayon = "" } = (await demande.json().catch(() => null)) ?? {};
   const saufValable = Array.isArray(sauf) && sauf.length <= 1000 && sauf.every((s) => CLE.test(s));
   const avecValable = Array.isArray(avec) && avec.length <= 6 && avec.every((m) => MEMBRE.test(m));
   if (typeof sorties === "string" && MEMBRE.test(sorties)) return servirSorties(sorties);
@@ -394,7 +394,7 @@ export async function servir(demande) {
   if (essai === true) return servirReception(demande, async (membre) => [{ membre, titre: "C'est activé ✓", texte: "Tu seras prévenu ici.", lien: "avoir" }]);
   if (MEMBRE.test(prevenir?.ami)) return servirReception(demande, (membre) => annoncerAmi(demande, membre, prevenir.ami));
   if (MEMBRE.test(prevenir?.auteur) && Number.isSafeInteger(prevenir.oeuvre)) return servirReception(demande, (membre) => annoncerReaction(demande, membre, prevenir));
-  if (Object.hasOwn(GENRES, type ?? "") && Number.isSafeInteger(page) && page > 0 && page <= 20) return servirMembre(demande, () => populaires(type, page));
+  if (Object.hasOwn(GENRES, type ?? "") && Number.isSafeInteger(page) && page > 0 && page <= 20 && (rayon === "" || Object.hasOwn(RAYONS, rayon))) return servirMembre(demande, () => populaires(type, page, rayon));
   if (Object.hasOwn(GENRES, conseils ?? "") && saufValable && avecValable) return servirConseils(demande, conseils, sauf, avec);
   if (Array.isArray(saisons) && saisons.length && saisons.length <= 20 && saisons.every((s) => /^\d{1,9}\/\d{1,4}$/.test(s))) return servirSaisons(demande, saisons);
   if (typeof recherche === "string" && recherche.trim().length > 1 && recherche.length <= 120) return servirMembre(demande, () => rechercher(recherche.trim()));
@@ -442,12 +442,22 @@ async function ecrire(table, lignes) {
 /** Réservé aux membres : la base refuse les autres. */
 // --- Accueil d'un nouveau membre : les titres les plus connus, à toucher s'il les a vus ---
 
-const connus = new Map(); // « type/page » → titres, les mêmes pour tous, gardés un jour
-async function populaires(type, page) {
-  const cle = `${type}/${page}`;
+// Rayons du catalogue : numéro du genre chez TMDB, [films, séries]. Les mêmes noms que dans app.js.
+const RAYONS = {
+  Récents: [], Action: [28, 10759], Comédie: [35, 35], Drame: [18, 18], "Science-fiction": [878, 10765], Fantastique: [14, 10765], Policier: [80, 80], Mystère: [9648, 9648],
+  Thriller: [53], Horreur: [27], Romance: [10749], Aventure: [12, 10759], Famille: [10751, 10751], Histoire: [36], Guerre: [10752, 10768], Documentaire: [99, 99],
+};
+const connus = new Map(); // « type/rayon/page » → titres, les mêmes pour tous, gardés un jour
+async function populaires(type, page, rayon = "") {
+  const cle = `${type}/${rayon}/${page}`;
   if (connus.get(cle)?.quand > Date.now() - JOUR) return connus.get(cle).titres;
   const filtre = type.includes("nimés") ? { with_genres: ANIMATION, ...(type === "Animés" && { with_original_language: "ja" }) } : { without_genres: ANIMATION };
-  const recus = (await Promise.all(GENRES[type].map(async (media_type) => (await tmdb(`discover/${media_type}`, { sort_by: "vote_count.desc", page, ...filtre })).results.map((r) => ({ ...r, media_type })))))
+  const ranger = (media_type) => {
+    const genre = RAYONS[rayon]?.[media_type === "tv" ? 1 : 0];
+    return { ...filtre, ...(genre && { with_genres: [filtre.with_genres, genre].filter(Boolean).join() }), // virgule : les deux à la fois
+      ...(rayon === "Récents" && { [media_type === "tv" ? "first_air_date.gte" : "primary_release_date.gte"]: new Date(Date.now() - 730 * JOUR).toISOString().slice(0, 10) }) };
+  };
+  const recus = (await Promise.all(GENRES[type].filter((m) => !rayon || rayon === "Récents" || RAYONS[rayon][m === "tv" ? 1 : 0]).map(async (media_type) => (await tmdb(`discover/${media_type}`, { sort_by: "vote_count.desc", page, ...ranger(media_type) })).results.map((r) => ({ ...r, media_type })))))
     .flat().filter((r) => r.poster_path && MEME_TYPE[type](r) && !SUITES.has(`movie/${r.id}`));
   const poids = (r) => r.vote_count * (r.media_type === "tv" ? 4 : 1); // une série reçoit moins de votes qu'un film
   const sagas = new Map(); // une saga : une seule affiche

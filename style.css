@@ -469,6 +469,9 @@ div.mes-amis{display:grid;gap:2rem}
 .affiches i{position:absolute;top:.4rem;right:.4rem;display:none;place-items:center;width:2rem;height:2rem;border-radius:50%;background:var(--rouge);font:700 1.05rem/1 "Instrument Sans",sans-serif}
 .affiches [aria-pressed=true] i{display:grid}
 .affiches [aria-pressed=true] :is(img,.sans-image){opacity:.55;outline:3px solid var(--rouge);outline-offset:-3px}
+.rayons{display:flex;gap:.5rem;overflow-x:auto;scrollbar-width:none}
+.rayons button{flex:none;min-height:2.75rem;padding:0 1rem;border-radius:99px;font-size:.95rem}
+.rayons [aria-pressed=true]{background:var(--toile);color:var(--nuit)}
 .barre{position:sticky;z-index:5;bottom:calc(5rem + var(--bas));display:grid}
 .barre button{box-shadow:0 0 0 .7rem color-mix(in oklab,var(--nuit) 78%,transparent)}
 .suites{gap:1.4rem}
@@ -503,6 +506,7 @@ div.mes-amis{display:grid;gap:2rem}
   :is([data-ecran=envies],[data-ecran=ensemble],[data-ecran=amis],[data-ecran=rechercher],[data-ecran=accueil],[data-ecran=mesamis]) main{grid-column:2/-1;padding:5rem 2rem 3rem}
   :is([data-ecran=envies],[data-ecran=ensemble],[data-ecran=amis],[data-ecran=rechercher],[data-ecran=accueil],[data-ecran=mesamis]) #volet{padding:0;max-width:76rem}
   .affiches{grid-template-columns:repeat(auto-fill,minmax(8.5rem,1fr));gap:1.4rem 1rem}
+  .rayons{flex-wrap:wrap}
   .barre{bottom:1.2rem;justify-content:start}
   .suites{grid-template-columns:repeat(2,minmax(0,1fr));gap:1.8rem 3rem}
   .trouves{grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem 3rem}

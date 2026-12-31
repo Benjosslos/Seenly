@@ -2094,7 +2094,8 @@ function projeterProfil() {
   projeter(mesPremiers()[0] ? fiche(mesPremiers()[0].id) : {}, monPortrait(), el("h2", {}, $("qui").textContent), ...(nomDe(moi) ? [el("p", { className: "identite" }, nomDe(moi))] : []), el("p", {}, avis.size ? `${pluriel(avis.size, "titre")} vu${avis.size > 1 ? "s" : ""}` : ""));
 }
 function vueProfil() {
-  if (!avis.size) return [el("p", {}, "Tes chiffres s'afficheront ici dès que tu auras ajouté des titres."), el("div", { className: "choix" }, el("button", { className: "fort", onclick: ouvrirRecherche }, "Ajouter un titre"))];
+  const ajouterVus = el("button", { className: "fort", onclick: () => aller({ ecran: ACCUEIL }) }, "Ajouter des titres déjà vus");
+  if (!avis.size) return [el("p", {}, "Tes chiffres s'afficheront ici dès que tu auras ajouté des titres."), ajouterVus, el("div", { className: "choix" }, el("button", { onclick: ouvrirRecherche }, "Chercher un titre"))];
   const s = statistiques();
   const partie = (titre, ...contenu) => el("section", {}, el("h3", {}, titre), ...contenu);
   const barres = (lignes) => el("ul", { className: "barres" }, ...lignes.map(([nom, n]) => {
@@ -2105,6 +2106,7 @@ function vueProfil() {
   const gens = (liste, nom) => liste.length ? [partie(nom, el("ul", { className: "personnes", tabIndex: 0, "aria-label": nom }, ...liste.map((p) => el("li", { title: [...p.titres].join(", ") },
     p.photo ? photo(p.photo, 185) : el("span", { className: "sans-image", "aria-hidden": "true" }, p.nom[0]), el("strong", {}, p.nom), el("small", {}, pluriel(p.titres.size, "titre"))))))] : [];
   return [
+    ajouterVus,
     ...(s.films + s.series ? [el("div", { className: "temps" }, el("p", {}, el("strong", {}, dureeTotale(s.films + s.series)), " devant l'écran, environ"),
       el("p", { className: "petit" }, [s.films && `Films : ${dureeTotale(s.films)}`, s.series && `Épisodes : ${dureeTotale(s.series)}`].filter(Boolean).join(". ") + "."),
       ...(s.sansEpisode ? [el("p", { className: "petit" }, `Sans compter ${s.sansEpisode > 1 ? `${s.sansEpisode} séries dont tu n'as pas coché les épisodes. ` : "une série dont tu n'as pas coché les épisodes. "}`, el("button", { className: "lien", onclick: () => aller({ vue: A_VOIR }) }, "Les cocher"))] : []))] : []),
@@ -2361,25 +2363,33 @@ document.addEventListener("visibilitychange", () => moi && !$("appli").hidden &&
 // --- Accueil : toucher ce qu'on a déjà vu, puis ses préférés, puis où on en est ---
 
 const ACCUEILLI = () => `seenly-accueilli-${moi}`;
-const accueilVide = () => ({ etape: 1, type: TYPES[0], listes: new Map(), choix: new Map(), tops: new Map(), suites: new Map(), envoi: false, chargement: null });
-const accueil = accueilVide(); // listes : catégorie → titres connus ; choix : titres touchés ; tops : catégorie → préférés, dans l'ordre ; suites : œuvre → ce qui en est vu
+const accueilVide = () => ({ etape: 1, type: TYPES[0], rayon: "", listes: new Map(), choix: new Map(), tops: new Map(), suites: new Map(), envoi: false, chargement: null });
+const accueil = accueilVide(); // listes : catégorie et rayon → titres connus ; choix : titres touchés ; tops : catégorie → préférés, dans l'ordre ; suites : œuvre → ce qui en est vu
+const RAYONS = ["", "Récents", "Action", "Comédie", "Drame", "Science-fiction", "Fantastique", "Policier", "Mystère", "Thriller", "Horreur", "Romance", "Aventure", "Famille", "Histoire", "Guerre", "Documentaire"]; // « » : tous. Les mêmes que dans plateformes.js
+const rayonsDe = (type) => RAYONS.filter((r) => (type !== "Séries" || !["Thriller", "Horreur", "Romance", "Histoire", "Fantastique", "Aventure"].includes(r)) && (!type.includes("nimés") || r !== "Documentaire")); // TMDB n'a pas ces genres pour les séries, ou les confond avec un autre
+const cleListe = () => `${accueil.type}/${accueil.rayon}`;
 const cleAccueil = (c) => (c.saga ? `saga/${c.saga}` : c.tmdb);
 const sagaPrise = (c) => [...oeuvres.values()].find((o) => o.type === c.type && fiche(o.id).films && fiche(o.id).saga?.id === c.saga) ?? trouverPris(c.type, c.titre);
 const priseDe = (c) => (c.saga ? sagaPrise(c) : oeuvreDe(c));
 
-async function chargerConnus(type) {
-  const l = accueil.listes.get(type) ?? { titres: [], page: 0 };
+async function chargerConnus() {
+  const { type, rayon } = accueil, cle = cleListe();
+  const l = accueil.listes.get(cle) ?? { titres: [], page: 0 };
   if (l.enCours || l.fini) return;
   l.enCours = true;
   l.rate = false;
-  accueil.listes.set(type, l);
+  accueil.listes.set(cle, l);
   poserConnus();
   try {
-    const recus = lire(await base.functions.invoke("plateformes", { body: { populaires: type, page: l.page + 1 } }));
-    l.page++;
-    l.fini = !recus.length || l.page === 20;
-    const deja = new Set(l.titres.map(cleAccueil));
-    l.titres.push(...recus.filter((c) => !deja.has(cleAccueil(c)) && !avis.has(priseDe(c)?.id) && !dansSaga(c.tmdb)));
+    const avant = l.titres.length;
+    do { // ceux de ma liste sont écartés : continuer tant qu'il y a peu de nouveau à montrer
+      const recus = lire(await base.functions.invoke("plateformes", { body: { populaires: type, page: l.page + 1, ...(rayon && { rayon }) } }));
+      l.page++;
+      l.fini = !recus.length || l.page === 20;
+      const deja = new Set(l.titres.map(cleAccueil));
+      l.titres.push(...recus.filter((c) => !deja.has(cleAccueil(c)) && !avis.has(priseDe(c)?.id) && !dansSaga(c.tmdb)));
+      poserConnus();
+    } while (!l.fini && l.titres.length < avant + 12 && ici.ecran === ACCUEIL && cle === cleListe());
   } catch (e) {
     console.error(e);
     l.rate = true;
@@ -2392,7 +2402,7 @@ const grille = el("ul", { className: "affiches" }), suiteGrille = el("div", {});
 const afficheACocher = (c, choisie, marque, onclick) => el("li", {}, el("button", { "aria-pressed": choisie, onclick }, photo(c.affiche, 185), el("span", {}, c.titre.replace(/ \(saga\)$/, "")), ...(c.saga ? [el("small", {}, "Saga")] : []), el("i", { "aria-hidden": "true" }, marque)));
 function poserConnus() {
   if (ici.ecran !== ACCUEIL || accueil.etape !== 1) return;
-  const { type, choix } = accueil, l = accueil.listes.get(type) ?? { titres: [] };
+  const { choix } = accueil, type = cleListe(), l = accueil.listes.get(type) ?? { titres: [] };
   if (grille.dataset.type !== type || !l.titres.length) grille.replaceChildren();
   grille.dataset.type = type;
   grille.append(...l.titres.slice(grille.children.length).map((c) => { // les affiches déjà posées ne bougent pas
@@ -2404,24 +2414,29 @@ function poserConnus() {
     });
   }));
   suiteGrille.replaceChildren(l.enCours ? el("p", { role: "status" }, "Chargement…")
-    : l.rate ? el("div", { className: "choix" }, el("p", {}, "Titres pas chargés. Vérifie ta connexion."), el("button", { onclick: () => chargerConnus(type) }, "Réessayer"))
-    : l.fini ? "" : el("button", { onclick: () => chargerConnus(type) }, "Voir plus de titres"));
+    : l.rate ? el("div", { className: "choix" }, el("p", {}, "Titres pas chargés. Vérifie ta connexion."), el("button", { onclick: chargerConnus }, "Réessayer"))
+    : l.fini ? (l.titres.length ? "" : el("p", {}, "Rien de nouveau dans ce rayon.")) : el("button", { onclick: chargerConnus }, "Voir plus de titres"));
 }
 const barre = el("div", { className: "barre" });
 function poserBarre() {
   const n = accueil.choix.size;
   barre.replaceChildren(n ? el("button", { className: "fort", disabled: accueil.envoi, onclick: validerVus }, accueil.envoi ? "Enregistrement…" : `Ajouter ${n} titre${n > 1 ? "s" : ""}`)
-    : el("button", { onclick: quitterAccueil }, "Passer"));
+    : avis.size ? "" : el("button", { onclick: quitterAccueil }, "Passer"));
 }
 function vueAccueil() {
-  const { etape, type } = accueil;
+  const { etape, type, rayon } = accueil;
   if (etape === 2) return vuePreferes();
   if (etape === 3) return vueSuites();
-  if (!accueil.listes.has(type)) queueMicrotask(() => chargerConnus(type));
+  if (!accueil.listes.has(cleListe())) queueMicrotask(chargerConnus);
   queueMicrotask(poserConnus);
   poserBarre();
-  return [el("h2", {}, "Qu'as-tu déjà vu ?"), el("p", {}, "Touche tout ce que tu as vu, même en partie. Le reste se cherche plus tard, par son titre."),
-    el("div", { className: "types", role: "group", "aria-label": "Catégorie" }, ...TYPES.map((t) => el("button", { "aria-pressed": t === type, onclick: () => { accueil.type = t; afficher(); $("volet").querySelector(".types [aria-pressed=true]").focus({ preventScroll: true }); } }, nomType(t)))),
+  return [el("h2", {}, "Qu'as-tu déjà vu ?"), el("p", {}, "Touche tout ce que tu as vu, même en partie.", ...(avis.size ? [" Un titre manque ? ", el("button", { className: "lien", onclick: ouvrirRecherche }, "Cherche-le par son nom"), "."] : [" Le reste se cherche plus tard, par son titre."])),
+    el("div", { className: "types", role: "group", "aria-label": "Catégorie" }, ...TYPES.map((t) => el("button", { "aria-pressed": t === type, onclick: () => { accueil.type = t; if (!rayonsDe(t).includes(rayon)) accueil.rayon = ""; afficher(); $("volet").querySelector(".types [aria-pressed=true]").focus({ preventScroll: true }); } }, nomType(t)))),
+    el("div", { className: "rayons", role: "group", "aria-label": "Genre" }, ...rayonsDe(type).map((r) => el("button", { "aria-pressed": r === rayon, onclick: () => { // sans refaire la rangée : elle garde son défilement
+      accueil.rayon = r;
+      for (const b of $("volet").querySelectorAll(".rayons button")) b.ariaPressed = b.textContent === (r || "Tous");
+      accueil.listes.has(cleListe()) ? poserConnus() : chargerConnus();
+    } }, r || "Tous"))),
     grille, suiteGrille, barre];
 }
 async function validerVus() {
