@@ -76,7 +76,7 @@ summary{cursor:pointer}
 #etat:empty{display:none}
 #etat:has(button){display:flex;align-items:center;gap:.8rem;padding:.3rem .3rem .3rem 1rem;pointer-events:auto}
 #etat button{flex:none;padding-inline:.8rem;background:var(--nuit);color:var(--toile)}
-[data-ecran=decouvrir] #etat{bottom:auto;top:calc(var(--haut) + .8rem)}
+:is([data-ecran=decouvrir],[data-ecran=accueil]) #etat{bottom:auto;top:calc(var(--haut) + .8rem)}
 
 /* La toile */
 #toile{position:relative;height:min(100vw,52dvh);overflow:hidden;clip-path:polygon(0 0,100% 0,100% 100%,50% 97.5%,0 100%);view-transition-name:toile}
@@ -125,8 +125,8 @@ dl+.petit{margin-top:.5rem}
 #reponses article{border-left:3px solid color-mix(in oklab,var(--lum) 60%,var(--toile));padding-left:.9rem;margin-top:1.1rem}
 h4{display:flex;justify-content:space-between;gap:.8rem;margin-bottom:.3rem;font-size:1.05rem}
 :is([data-ecran=avis],[data-ecran=envies],[data-ecran=ensemble],[data-ecran=avoir],[data-ecran=amis]) #toile{display:none}
-[data-ecran=rechercher] #toile{display:none}
-:is([data-ecran=rechercher],[data-ecran=avis],[data-ecran=envies],[data-ecran=ensemble],[data-ecran=avoir],[data-ecran=amis]) main{padding-top:calc(var(--haut) + 4rem)}
+:is([data-ecran=rechercher],[data-ecran=accueil],[data-ecran=mesamis]) #toile{display:none}
+:is([data-ecran=accueil],[data-ecran=mesamis],[data-ecran=rechercher],[data-ecran=avis],[data-ecran=envies],[data-ecran=ensemble],[data-ecran=avoir],[data-ecran=amis]) main{padding-top:calc(var(--haut) + 4rem)}
 .avance{display:grid;grid-auto-flow:column;gap:.3rem}
 .avance i{height:4px;border-radius:2px;background:#ffffff33}
 .avance .fait{background:var(--rouge)}
@@ -403,6 +403,31 @@ html:has([data-ecran=decouvrir]){overscroll-behavior:none}
 .gestes svg{width:1.7rem;height:1.7rem;stroke-width:2.3}
 .gestes .droite svg{stroke:var(--ampoule)}.gestes .gauche svg{stroke:#ff6b73}.gestes .haut svg{stroke:var(--projecteur)}
 
+/* Accueil : des affiches qui se cochent */
+#vide{display:grid;gap:.8rem;justify-items:start}
+.mes-amis{max-width:34rem}
+div.mes-amis{display:grid;gap:2rem}
+.mes-amis label{display:block;margin:.5rem 0 .7rem}
+.mes-amis input{width:100%}
+.mes-amis .nom{display:grid}
+.affiches{display:grid;grid-template-columns:repeat(auto-fill,minmax(6.4rem,1fr));gap:1rem .7rem}
+.affiches button{position:relative;display:block;width:100%;padding:0;background:none;text-align:left;font-size:.88rem;line-height:1.25}
+.affiches :is(img,.sans-image){display:block;width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:.35rem;margin-bottom:.4rem;background:#ffffff14}
+.affiches button>span:not(.sans-image){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.affiches small{display:block}
+.affiches i{position:absolute;top:.4rem;right:.4rem;display:none;place-items:center;width:2rem;height:2rem;border-radius:50%;background:var(--rouge);font:700 1.05rem/1 "Instrument Sans",sans-serif}
+.affiches [aria-pressed=true] i{display:grid}
+.affiches [aria-pressed=true] :is(img,.sans-image){opacity:.55;outline:3px solid var(--rouge);outline-offset:-3px}
+.barre{position:sticky;z-index:5;bottom:calc(5rem + var(--bas));display:grid}
+.barre button{box-shadow:0 0 0 .7rem color-mix(in oklab,var(--nuit) 78%,transparent)}
+.suites{gap:1.4rem}
+.suites li{display:grid;grid-template-columns:3.4rem minmax(0,1fr);column-gap:.9rem;row-gap:.5rem;align-items:start}
+.suites li>:is(img,.sans-image){grid-row:1/5;width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:.3rem;background:#ffffff14}
+.suites li>:not(img,.sans-image){grid-column:2}
+.suites .choix>[aria-pressed=true]{background:var(--toile);color:var(--nuit)}
+.dernier{display:grid;gap:.4rem}
+.dernier select{flex:1 1 8rem;min-width:0}
+
 @media (min-width:60rem){
   #appli{display:grid;grid-template-columns:6rem minmax(0,1.45fr) minmax(25rem,1fr);padding:0}
   #vues button{white-space:normal}
@@ -424,8 +449,11 @@ html:has([data-ecran=decouvrir]){overscroll-behavior:none}
   :is([data-ecran=avis],[data-ecran=avoir]) #toile{display:block}
   :is([data-ecran=avis],[data-ecran=avoir]) main{padding-top:0}
   .question h2{font-size:3.6rem}
-  :is([data-ecran=envies],[data-ecran=ensemble],[data-ecran=amis],[data-ecran=rechercher]) main{grid-column:2/-1;padding:5rem 2rem 3rem}
-  :is([data-ecran=envies],[data-ecran=ensemble],[data-ecran=amis],[data-ecran=rechercher]) #volet{padding:0;max-width:76rem}
+  :is([data-ecran=envies],[data-ecran=ensemble],[data-ecran=amis],[data-ecran=rechercher],[data-ecran=accueil],[data-ecran=mesamis]) main{grid-column:2/-1;padding:5rem 2rem 3rem}
+  :is([data-ecran=envies],[data-ecran=ensemble],[data-ecran=amis],[data-ecran=rechercher],[data-ecran=accueil],[data-ecran=mesamis]) #volet{padding:0;max-width:76rem}
+  .affiches{grid-template-columns:repeat(auto-fill,minmax(8.5rem,1fr));gap:1.4rem 1rem}
+  .barre{bottom:1.2rem;justify-content:start}
+  .suites{grid-template-columns:repeat(2,minmax(0,1fr));gap:1.8rem 3rem}
   .trouves{grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem 3rem}
   #volet form[role=search]{max-width:36rem}
   .salon{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4rem;align-items:start}

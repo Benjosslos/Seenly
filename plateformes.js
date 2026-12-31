@@ -88,6 +88,7 @@ function suivreSerie(f) {
   };
 }
 /** Ce que l'appli affiche d'un titre. `longueur` : minutes d'un film, saisons d'une série. `prochain` : prochain épisode ou film à sortir. */
+const nomSaga = ({ name }) => (name ?? "").replace(/^(la )?saga\s+|\s*[-–:(]?\s*(la )?(saga|collection)\)?$/gi, "");
 export function decrire(f) {
   const anime = f.genres.some((g) => g.id === ANIMATION); // ses acteurs sont des doubleurs : proposer le studio à la place
   const auteur = auteurDe(f);
@@ -102,7 +103,7 @@ export function decrire(f) {
       ...(anime ? f.production_companies.slice(0, 2).map((c) => ({ id: c.id, nom: c.name, role: "studio" })) : f.credits.cast.slice(0, 10).map((c) => ({ id: c.id, nom: c.name, photo: c.profile_path ?? null, role: "acteur", personnage: c.character ?? "" }))),
     ],
     bande: bandesDe(f)[0] ?? null,
-    ...(f.belongs_to_collection && { saga: { id: f.belongs_to_collection.id, nom: (f.belongs_to_collection.name ?? "").replace(/^(la )?saga\s+|\s*[-–:(]?\s*(la )?(saga|collection)\)?$/gi, "") } }),
+    ...(f.belongs_to_collection && { saga: { id: f.belongs_to_collection.id, nom: nomSaga(f.belongs_to_collection) } }),
     ...(f.seasons ? suivreSerie(f) : { prochain: sortie >= aujourdhui() ? { date: sortie, nom: f.title } : null }),
   };
 }
@@ -352,17 +353,19 @@ const lireBase = (demande, chemin) =>
  * { conseils: "Films", sauf: ["movie/27205"] } : renvoie les conseils du membre dans cette catégorie.
  * Avec en plus { avec: [membres] } : titres à regarder ensemble.
  * { cle: true } : clé publique pour s'abonner aux notifications. { essai: true } : m'envoie une notification.
- * { prevenir: { auteur, oeuvre } } : prévient cet ami de ma réaction. { sorties: jeton } : annonce les sorties du jour ; appelé chaque soir par notifications.sql.
+ * { prevenir: { auteur, oeuvre } } : prévient cet ami de ma réaction. { prevenir: { ami } } : de ma demande, ou de mon accord. { populaires: catégorie, page } : les titres les plus connus. { sorties: jeton } : annonce les sorties du jour ; appelé chaque soir par notifications.sql.
  */
 export async function servir(demande) {
   if (demande.method === "OPTIONS") return repondre({});
-  const { oeuvres, numeros = {}, saisons, recherche, fiche, conseils, sauf = [], avec = [], cle, essai, prevenir, sorties } = (await demande.json().catch(() => null)) ?? {};
+  const { oeuvres, numeros = {}, saisons, recherche, fiche, conseils, sauf = [], avec = [], cle, essai, prevenir, sorties, populaires: type, page = 1 } = (await demande.json().catch(() => null)) ?? {};
   const saufValable = Array.isArray(sauf) && sauf.length <= 1000 && sauf.every((s) => CLE.test(s));
   const avecValable = Array.isArray(avec) && avec.length <= 6 && avec.every((m) => MEMBRE.test(m));
   if (typeof sorties === "string" && MEMBRE.test(sorties)) return servirSorties(sorties);
   if (cle === true) return servirMembre(demande, async () => ({ cle: (await mesCles()).publique }));
   if (essai === true) return servirReception(demande, async (membre) => [{ membre, titre: "C'est activé ✓", texte: "Tu seras prévenu ici.", lien: "avoir" }]);
+  if (MEMBRE.test(prevenir?.ami)) return servirReception(demande, (membre) => annoncerAmi(demande, membre, prevenir.ami));
   if (MEMBRE.test(prevenir?.auteur) && Number.isSafeInteger(prevenir.oeuvre)) return servirReception(demande, (membre) => annoncerReaction(demande, membre, prevenir));
+  if (Object.hasOwn(GENRES, type ?? "") && Number.isSafeInteger(page) && page > 0 && page <= 20) return servirMembre(demande, () => populaires(type, page));
   if (Object.hasOwn(GENRES, conseils ?? "") && saufValable && avecValable) return servirConseils(demande, conseils, sauf, avec);
   if (Array.isArray(saisons) && saisons.length && saisons.length <= 20 && saisons.every((s) => /^\d{1,9}\/\d{1,4}$/.test(s))) return servirSaisons(demande, saisons);
   if (typeof recherche === "string" && recherche.trim().length > 1 && recherche.length <= 120) return servirMembre(demande, () => rechercher(recherche.trim()));
@@ -408,6 +411,31 @@ async function ecrire(table, lignes) {
 }
 
 /** Réservé aux membres : la base refuse les autres. */
+// --- Accueil d'un nouveau membre : les titres les plus connus, à toucher s'il les a vus ---
+
+const connus = new Map(); // « type/page » → titres, les mêmes pour tous, gardés un jour
+async function populaires(type, page) {
+  const cle = `${type}/${page}`;
+  if (connus.get(cle)?.quand > Date.now() - JOUR) return connus.get(cle).titres;
+  const filtre = type.includes("nimés") ? { with_genres: ANIMATION, ...(type === "Animés" && { with_original_language: "ja" }) } : { without_genres: ANIMATION };
+  const recus = (await Promise.all(GENRES[type].map(async (media_type) => (await tmdb(`discover/${media_type}`, { sort_by: "vote_count.desc", page, ...filtre })).results.map((r) => ({ ...r, media_type })))))
+    .flat().filter((r) => r.poster_path && MEME_TYPE[type](r) && !SUITES.has(`movie/${r.id}`));
+  const poids = (r) => r.vote_count * (r.media_type === "tv" ? 4 : 1); // une série reçoit moins de votes qu'un film
+  const sagas = new Map(); // une saga : une seule affiche
+  const titres = await Promise.all(recus.sort((a, b) => poids(b) - poids(a)).map(async (r) => {
+    const seul = { tmdb: `${r.media_type}/${r.id}`, type, titre: r.title ?? r.name, annee: (r.release_date ?? r.first_air_date ?? "").slice(0, 4), affiche: r.poster_path };
+    const saga = r.media_type === "movie" && (await tmdb(seul.tmdb)).belongs_to_collection;
+    if (!saga) return seul;
+    if (!sagas.has(saga.id)) sagas.set(saga.id, tmdb(`collection/${saga.id}`));
+    const { parts } = await sagas.get(saga.id);
+    return parts.filter((p) => p.release_date && p.release_date <= aujourdhui()).length < 2 ? seul : { ...seul, titre: `${nomSaga(saga)} (saga)`, affiche: saga.poster_path ?? seul.affiche, saga: saga.id };
+  }));
+  const vues = new Set();
+  const uniques = titres.filter((t) => !t.saga || (!vues.has(t.saga) && vues.add(t.saga)));
+  connus.set(cle, { quand: Date.now(), titres: uniques });
+  return uniques;
+}
+
 async function servirMembre(demande, action) {
   if (!(await lireBase(demande, "membres?select=id&limit=1")).ok) return repondre({ erreur: "Accès refusé" }, 401);
   try {
@@ -523,11 +551,20 @@ async function annoncerReaction(demande, membre, { auteur, oeuvre }) {
   const [reaction] = await (await lireBase(demande, `reactions?select=coeur,texte,qui:membres!reactions_membre_fkey(pseudo),oeuvres(titre)&${ici}`)).json();
   const sorte = reaction?.texte ? "texte" : reaction?.coeur ? "coeur" : null;
   if (!sorte) return [];
+  if (!(await lireServeur(`amis?select=ami&acceptee=is.true&or=(and(membre.eq.${auteur},ami.eq.${membre}),and(membre.eq.${membre},ami.eq.${auteur}))`)).length) return []; // pas amis : il ne verrait pas sa réaction
   const aPrevenir = await lireServeur(`reactions?select=membre&${ici}&prevenu=not.in.(texte,${sorte})`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ prevenu: sorte }) });
   const { qui, oeuvres, texte } = reaction;
   return aPrevenir.map(() => ({ membre: auteur, lien: `fiche-${oeuvre}`, titre: `${qui.pseudo} ${texte ? "te répond" : "t'envoie un cœur"} : ${oeuvres.titre}`, texte: texte || "Touche pour voir sa réaction." }));
 }
 
+/** Demande envoyée, ou acceptée : prévient l'autre, une seule fois. */
+async function annoncerAmi(demande, membre, ami) {
+  const marquer = (qui, aQui, acceptee, prevenu) => lireServeur(`amis?select=membre&membre=eq.${qui}&ami=eq.${aQui}&acceptee=is.${acceptee}&prevenu=neq.${prevenu}`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ prevenu }) });
+  const demandee = (await marquer(membre, ami, false, "demande")).length;
+  if (!demandee && !(await marquer(ami, membre, true, "accepte")).length) return [];
+  const [{ pseudo }] = await (await lireBase(demande, `membres?select=pseudo&id=eq.${membre}`)).json();
+  return [{ membre: ami, lien: "amis", titre: demandee ? `${pseudo} te demande en ami` : `${pseudo} a accepté ta demande`, texte: demandee ? "Touche pour accepter ou refuser." : "Vous voyez maintenant vos listes." }];
+}
 /** Annonce à chacun ce qui sort aujourd'hui dans ses titres, une seule fois. Relit d'abord les fiches les plus anciennes des titres qui ont une suite. */
 async function servirSorties(jeton) {
   if ((await lireServeur("reglages?select=jeton"))[0].jeton !== jeton) return repondre({ erreur: "Accès refusé" }, 401);

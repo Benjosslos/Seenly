@@ -102,7 +102,7 @@ async function envoyerOrdre() {
 
 const [CLASSEMENT, A_VOIR, DECOUVRIR, AMIS, ENSEMBLE] = ["Classement", "À voir", "À découvrir", "Amis", "Regarder avec"];
 const VUES = { [CLASSEMENT]: "classement", [A_VOIR]: "avoir", [DECOUVRIR]: "decouvrir", [AMIS]: "amis", [ENSEMBLE]: "ensemble" }; // nom dans style.css et icône
-const [FICHE, AVIS, ENVIES, PROPOSEE, AMI, RECHERCHER, PROFIL] = ["fiche", "avis", "envies", "proposee", "ami", "rechercher", "profil"];
+const [FICHE, AVIS, ENVIES, PROPOSEE, AMI, RECHERCHER, PROFIL, ACCUEIL, MES_AMIS] = ["fiche", "avis", "envies", "proposee", "ami", "rechercher", "profil", "accueil", "mesamis"];
 const ici = { vue: CLASSEMENT, type: TYPES[0], ecran: null, id: null, proposee: null, ami: null }; // ami : membre dont la page est ouverte
 const calme = matchMedia("(prefers-reduced-motion:reduce)");
 function aller(vers) {
@@ -134,7 +134,7 @@ function montrer(y, direct = false) {
     completerProposee(c).then(() => ici.ecran === PROPOSEE && ici.proposee.tmdb === c.tmdb && extraitDuTitre(proposee().bande));
   }
   if (ici.ecran === AMI) chargerAmi(ici.ami);
-  if (ici.ecran === AMI || ([AMIS, ENSEMBLE].includes(ici.vue) && !ici.ecran)) chargerMembres();
+  if ([AMI, MES_AMIS].includes(ici.ecran) || ([AMIS, ENSEMBLE].includes(ici.vue) && !ici.ecran)) chargerMembres();
   const peindre = () => {
     afficher();
     scrollTo(0, y);
@@ -160,7 +160,7 @@ const icone = (nom) => el("span", { className: "icone", "aria-hidden": "true", i
 function poserVues() {
   $("vues").replaceChildren(...Object.keys(VUES).map((v) =>
     el("button", { "aria-current": v === ici.vue ? "page" : "false", onclick: () => aller({ vue: v }) }, icone(VUES[v]), v,
-      ...(v === AMIS && ici.vue !== AMIS && duNeuf() ? [el("i", { title: "Du nouveau chez tes amis" })] : []))));
+      ...(v === AMIS && ici.vue !== AMIS && (duNeuf() || recues().length) ? [el("i", { title: recues().length ? "Demande d'ami reçue" : "Du nouveau chez tes amis" })] : []))));
 }
 function afficher() {
   if (extrait && !extrait.source.isConnected) arreterExtrait(); // l'image survolée vient d'être refaite
@@ -184,6 +184,8 @@ function afficher() {
   else if (ecran === RECHERCHER) afficherRecherche();
   else if (ecran === AMI) $("volet").replaceChildren(...vueAmi());
   else if (ecran === PROFIL) $("volet").replaceChildren(...vueProfil());
+  else if (ecran === MES_AMIS) $("volet").replaceChildren(...vueMesAmis());
+  else if (ecran === ACCUEIL) $("volet").replaceChildren(...vueAccueil());
   else if (vue === AMIS) $("volet").replaceChildren(...vueAmis());
   else if (vue === A_VOIR) $("volet").replaceChildren(...vueAVoir());
   else if (vue === ENSEMBLE) {
@@ -198,7 +200,7 @@ function afficher() {
   }
   else if (ecran === AMI) projeterAmi();
   else if (ecran === PROFIL) projeterProfil();
-  else if ([ENVIES, RECHERCHER].includes(ecran) || (!ecran && [AMIS, ENSEMBLE].includes(vue))) eclairer(null);
+  else if ([ENVIES, RECHERCHER, ACCUEIL, MES_AMIS].includes(ecran) || (!ecran && [AMIS, ENSEMBLE].includes(vue))) eclairer(null);
   else if (vue === A_VOIR && !o) enSalle ? projeterOeuvre(enSalle) : projeter({});
   else projeterOeuvre(o ?? oeuvres.get(classes(type)[0]?.oeuvre));
 }
@@ -344,6 +346,7 @@ async function chargerPlateformes() {
 }
 // Sans tout réafficher : un glisser ou une saisie peut être en cours.
 function poserPlateformes() {
+  if (ici.ecran === ACCUEIL) return poserSuites();
   for (const li of document.querySelectorAll("#liste .oeuvre")) {
     const o = oeuvres.get(+li.dataset.id);
     li.querySelector(".vignette").replaceWith(vignette(o));
@@ -666,8 +669,8 @@ async function chargerReponses(id) {
   autres = "Chargement…";
   let recu;
   try {
-    recu = lire(await base.from("avis").select("*, membres(pseudo)").eq("oeuvre", id).neq("membre", moi).order("place"));
-    if (!Array.isArray(membres)) await chargerMembres();
+    if (!Array.isArray(membres)) await lireMembres();
+    recu = lire(await base.from("avis").select("*, membres(pseudo)").eq("oeuvre", id).in("membre", idsAmis()).order("place"));
     if (!reactions) await chargerReactions();
   } catch (e) {
     console.error(e);
@@ -704,7 +707,7 @@ function reponses(o) {
     ...(avis.has(o.id) ? [carte(avis.get(o.id), "Toi")] : []),
     ...(typeof autres === "string" ? [el("p", {}, autres)]
       : autres.length ? autres.map((a) => carte(a, el("button", { className: "lien", onclick: () => ouvrirAmi(a.membre) }, a.membres.pseudo)))
-      : [el("p", {}, "Personne d'autre n'a encore ce titre dans sa liste.")]),
+      : [el("p", {}, "Aucun de tes amis n'a encore ce titre dans sa liste.")]),
   );
 }
 function vueFiche(o) {
@@ -764,7 +767,7 @@ async function chargerConseils(type, suite = false) {
   const connues = Array.isArray(deja) ? deja : [];
   const sauf = [...new Set([...Object.keys(passees()), ...ecartees, ...connues.map((c) => c.tmdb)])].filter((c) => /^(movie|tv)\//.test(c)).slice(-1000);
   const [avisAmis, recus] = await Promise.allSettled([
-    suite ? null : charger().then(() => base.from("avis").select("*, membres(pseudo)").neq("membre", moi).not("place", "is", null)).then(lire),
+    suite ? null : charger().then(async () => { if (!Array.isArray(membres)) await lireMembres(); }).then(() => base.from("avis").select("*, membres(pseudo)").in("membre", idsAmis()).not("place", "is", null)).then(lire),
     base.functions.invoke("plateformes", { body: { conseils: type, sauf } }).then(lire),
   ]);
   enRenfort.delete(type);
@@ -1336,22 +1339,122 @@ function episode(o, tous, e, sorti) {
 
 // --- Regarder avec… : trois titres par catégorie, d'après les classements réunis des personnes présentes ---
 
-let membres = null; // les autres membres, ou message
+let membres = null; // mes amis, ou message
+let tous = []; // tous les autres membres
+let liens = []; // demandes d'amis qui me concernent : { membre : qui demande, ami, acceptee }
+const recues = () => tous.filter((m) => liens.some((l) => l.membre === m.id && !l.acceptee));
+const envoyees = () => tous.filter((m) => liens.some((l) => l.ami === m.id && !l.acceptee));
+const idsAmis = () => membres.map((m) => m.id);
+async function lireMembres() {
+  const pour = moi;
+  const [recus, lignes] = await Promise.all([base.from("membres").select("id, pseudo").neq("id", moi).order("pseudo").then(lire), base.from("amis").select("membre, ami, acceptee").then(lire)]);
+  if (pour !== moi) return;
+  tous = recus;
+  liens = lignes;
+  membres = recus.filter((m) => liens.some((l) => l.acceptee && [l.membre, l.ami].includes(m.id)));
+}
 const invites = new Set(); // membres assis à côté de moi
 const trios = new Map(); // catégorie et invités → { liste, page, cherche, rate }
 const AVEC = () => `seenly-avec-${moi}`; // les derniers invités, retenus sur cet appareil
 const cleTrio = (type) => [type, ...[...invites].sort()].join();
+let motInvitation = null; // donné par amis.sql au créateur de Seenly seulement
+function boutonInviter() {
+  if (!motInvitation) return [];
+  const url = `${location.origin}${location.pathname}?invitation=${motInvitation}`, text = "Rejoins-moi sur Seenly : on y partage les films et séries qu'on a vus.";
+  const envoyerLien = async () => {
+    try {
+      if (navigator.share) return await navigator.share({ text, url });
+      await navigator.clipboard.writeText(`${text}\n${url}`);
+      dire("Invitation copiée ✓ Colle-la dans un message.");
+    } catch (e) {
+      if (e.name !== "AbortError") prompt("Copie ce lien et envoie-le à ton ami :", url); // AbortError : partage annulé
+    }
+  };
+  return [el("button", { className: "inviter", onclick: envoyerLien }, "Inviter un ami")];
+}
+/** Une personne, son état et ses boutons : [nom, action, principal]. */
+const personne = (m, etat, ...boutons) => el("li", {}, el("span", { className: "nom" }, el("strong", {}, m.pseudo), el("small", {}, etat)),
+  el("span", { className: "choix" }, ...boutons.map(([nom, action, fort]) => el("button", { className: fort ? "fort" : "", "aria-label": `${nom} : ${m.pseudo}`, onclick: (e) => { e.currentTarget.disabled = true; tenter(action).then(afficher); } }, nom))));
+const demandeRecue = (m) => personne(m, "Te demande en ami", ["Accepter", () => accepterAmi(m), true], ["Refuser", () => oterLien(m, `Demande de ${m.pseudo} refusée.`)]);
+function boutonsAmis() {
+  return [...(recues().length ? [el("ul", { className: "lignes mes-amis" }, ...recues().map(demandeRecue))] : []),
+    el("div", { className: "choix" }, el("button", { className: membres?.length ? "" : "fort", onclick: () => aller({ vue: AMIS, ecran: MES_AMIS }) }, membres?.length ? "Gérer mes amis" : "Ajouter un ami"), ...boutonInviter())];
+}
+const champAmi = el("input", { type: "search", id: "champ-ami", placeholder: "Son pseudo", autocomplete: "off", oninput: () => poserTrouvesAmis() });
+const trouvesAmis = el("ul", { className: "lignes" });
+/** On cherche un pseudo : la liste de tous les inscrits n'est jamais étalée. */
+function poserTrouvesAmis() {
+  const texte = champAmi.value.trim().toLowerCase();
+  const trouves = texte.length < 2 ? [] : tous.filter((m) => m.pseudo.toLowerCase().includes(texte)).slice(0, 10);
+  trouvesAmis.replaceChildren(...trouves.map((m) => idsAmis().includes(m.id) ? personne(m, "Dans tes amis") : recues().includes(m) ? demandeRecue(m)
+    : envoyees().includes(m) ? personne(m, "Demande envoyée") : personne(m, "", ["Ajouter", () => demanderAmi(m), true])),
+    ...(texte.length > 1 && !trouves.length ? [el("li", {}, `Personne ne s'appelle « ${champAmi.value.trim()} ».`)] : []));
+}
+function vueMesAmis() {
+  if (!Array.isArray(membres)) return [el("h2", {}, "Mes amis"), el("p", {}, membres ?? "Chargement…")];
+  poserTrouvesAmis();
+  const partie = (titre, gens, ligne) => (gens.length ? [el("section", {}, el("h3", {}, titre), el("ul", { className: "lignes" }, ...gens.map(ligne)))] : []);
+  return [el("h2", {}, "Mes amis"), el("div", { className: "mes-amis" },
+    ...partie("Demandes reçues", recues(), demandeRecue),
+    el("section", {}, el("h3", {}, "Ajouter un ami"), el("label", { htmlFor: "champ-ami" }, "Cherche son pseudo sur Seenly. Vous serez amis dès que ta demande sera acceptée."), champAmi, trouvesAmis),
+    ...partie("Demandes envoyées", envoyees(), (m) => personne(m, "Pas encore de réponse", ["Annuler", () => oterLien(m, "Demande annulée.")])),
+    ...partie(`Amis (${membres.length})`, membres, (m) => personne(m, "", ["Retirer", () => (confirm(`Retirer ${m.pseudo} de tes amis ?`) ? oterLien(m, `${m.pseudo} n'est plus dans tes amis.`) : "")])))];
+}
+/** Relit mes liens et tout ce qui parlait de mes amis. */
+async function relireAmis() {
+  await lireMembres();
+  for (const id of invites) if (!idsAmis().includes(id)) invites.delete(id);
+  localStorage.setItem(AVEC(), JSON.stringify([...invites]));
+  premiers = nouvelles = reactions = null;
+  amis = [];
+  conseils.clear();
+  epuisees.clear();
+  trios.clear();
+  chargerNouvelles();
+  chargerPremiers();
+}
+const prevenirAmi = (m) => base.functions.invoke("plateformes", { body: { prevenir: { ami: m.id } } }); // la demande compte même si la notification échoue
+async function demanderAmi(m) {
+  const { error } = await base.from("amis").insert({ ami: m.id });
+  if (error && error.code !== "23505") throw error;
+  await relireAmis();
+  if (recues().some((x) => x.id === m.id)) return accepterAmi(m); // on s'est demandés en même temps
+  prevenirAmi(m);
+  champAmi.value = "";
+  return `Demande envoyée à ${m.pseudo} ✓`;
+}
+async function accepterAmi(m) {
+  lire(await base.from("amis").update({ acceptee: true }).eq("membre", m.id).eq("ami", moi));
+  await relireAmis();
+  if (!idsAmis().includes(m.id)) return `${m.pseudo} a annulé sa demande.`;
+  prevenirAmi(m);
+  return `${m.pseudo} est dans tes amis ✓`;
+}
+async function oterLien(m, message) {
+  lire(await base.from("amis").delete().or(`membre.eq.${m.id},ami.eq.${m.id}`));
+  await relireAmis();
+  return message;
+}
+async function chargerInvitation() {
+  const pour = moi;
+  const { data } = await base.rpc("lien_invitation");
+  if (pour !== moi || typeof data !== "string" || !data) return;
+  motInvitation = data;
+  if (ici.vue === AMIS && !ici.ecran) afficher();
+}
 async function chargerMembres() {
   const pour = moi;
   try {
-    const recus = lire(await base.from("membres").select("id, pseudo").neq("id", moi).order("pseudo"));
+    const premiere = !Array.isArray(membres);
+    await lireMembres();
     if (pour !== moi) return;
-    if (!Array.isArray(membres)) for (const id of JSON.parse(localStorage.getItem(AVEC()) ?? "[]")) if (recus.some((m) => m.id === id)) invites.add(id);
-    membres = recus;
+    if (premiere) for (const id of JSON.parse(localStorage.getItem(AVEC()) ?? "[]")) invites.add(id);
+    for (const id of invites) if (!idsAmis().includes(id)) invites.delete(id);
   } catch (e) {
     console.error(e);
     membres ??= "Membres pas chargés. Vérifie ta connexion, puis rouvre cette page.";
   }
+  if (ici.ecran === MES_AMIS) return afficher();
   if (ici.ecran === AMI || (ici.vue === AMIS && !ici.ecran)) {
     if (!ici.ecran) chargerNouvelles();
     return chargerPremiers();
@@ -1385,7 +1488,7 @@ async function chargerTrio(type) {
   trio.neuf = true;
   if (pour === moi) poserTrios();
 }
-const pseudoDe = (id) => (id === moi ? "Toi" : membres.find((m) => m.id === id)?.pseudo ?? "");
+const pseudoDe = (id) => (id === moi ? "Toi" : tous.find((m) => m.id === id)?.pseudo ?? "");
 function vueEnsemble() {
   const siege = (balise, nom, proprietes) => el(balise, { className: "siege", ...proprietes }, el("b", { "aria-hidden": "true" }, nom[0].toUpperCase()), nom);
   const asseoir = (m) => siege("button", m.pseudo, { "aria-pressed": invites.has(m.id), onclick: (e) => { inviter(m.id); e.currentTarget.ariaPressed = invites.has(m.id); complet(); } });
@@ -1398,7 +1501,7 @@ function vueEnsemble() {
 function poserTrios() {
   if (!$("trios")) return;
   const noms = [...invites].map(pseudoDe);
-  $("consigne").textContent = typeof membres === "string" ? membres : !membres ? "" : !membres.length ? "Personne d'autre n'est encore inscrit. Envoie ton lien d'invitation à un ami."
+  $("consigne").textContent = typeof membres === "string" ? membres : !membres ? "" : !membres.length ? "Ajoute d'abord un ami, dans l'onglet « Amis »."
     : !noms.length ? "Touche un siège pour y asseoir un ami. Je réunis vos classements et j'écarte ce que l'un de vous a déjà vu."
     : `Pour toi${noms.length > 1 ? ", " + noms.slice(0, -1).join(", ") : ""} et ${noms.at(-1)}, d'après vos classements réunis. Aucun de vous n'a déjà vu ces titres. Les initiales indiquent de qui chacun est proche.`;
   $("trios").replaceChildren(...(noms.length ? TYPES.map(vueTrio) : []));
@@ -1464,7 +1567,8 @@ async function completer(liste) {
 async function chargerPremiers() {
   const pour = moi;
   try {
-    const recus = await completer(lire(await base.from("avis").select("membre, oeuvre, place").eq("place", 1).neq("membre", moi)));
+    if (!Array.isArray(membres)) return;
+    const recus = await completer(lire(await base.from("avis").select("membre, oeuvre, place").eq("place", 1).in("membre", idsAmis())));
     if (pour !== moi) return;
     premiers = recus;
   } catch (e) {
@@ -1505,9 +1609,9 @@ function vueAmis() {
       el("small", {}, siens.length ? "Ses numéros 1" : premiers ? "Aucun titre classé pour l'instant" : ""),
       el("span", { className: "numeros" }, ...siens.map((o) => survolerAffiche(el("span", {}, photo(fiche(o.id).affiche, 185), el("small", {}, o.titre)), o.titre, () => fiche(o.id))))));
   };
-  return [el("h2", {}, "Amis"), ...invitationNotifs(),
+  return [el("h2", {}, "Amis"), ...boutonsAmis(), ...invitationNotifs(),
     ...(typeof membres === "string" ? [el("p", {}, membres)] : !membres ? [el("p", {}, "Chargement…")]
-      : !membres.length ? [el("p", {}, "Personne d'autre n'est encore inscrit. Envoie ton lien d'invitation à un ami.")]
+      : !membres.length ? [el("p", {}, "Tu n'as pas encore d'amis ici. Leurs listes et leurs nouvelles s'afficheront sur cette page.")]
       : [el("div", { className: "salon" }, vueNouvelles(), el("section", {}, el("h3", {}, "Leurs listes"), el("ul", { className: "membres" }, ...membres.map(carte))))])];
 }
 let nouvelles = null; // ce que les autres ont regardé, ajouté ou commenté, du plus récent au plus ancien ; `rate` : pas chargé
@@ -1518,10 +1622,12 @@ const lues = () => localStorage.getItem(FIL()) ?? "";
 const duNeuf = () => nouvelles?.[0]?.quand > lues();
 async function chargerNouvelles() {
   const pour = moi;
-  const recents = (table, colonnes, date, n) => base.from(table).select(colonnes).neq("membre", moi).not(date, "is", null).order(date, { ascending: false }).limit(n).then(lire).then(completer);
+  const recents = (table, colonnes, date, n) => base.from(table).select(colonnes).in("membre", idsAmis()).not(date, "is", null).order(date, { ascending: false }).limit(n).then(lire).then(completer);
   try {
+    if (!Array.isArray(membres)) await lireMembres();
+    if (pour !== moi) return;
     const [episodes, ajouts, donnes] = await Promise.all([
-      recents("episodes", "membre, oeuvre, saison, episode, vu_le", "vu_le", 300), recents("avis", "*", "ajoute_le", 60), recents("avis", "*", "donne_le", 60), chargerReactions()]);
+      recents("episodes", "membre, oeuvre, saison, episode, vu_le", "vu_le", 300), recents("avis", "*", "ajoute_le", 200), recents("avis", "*", "donne_le", 60), chargerReactions()]);
     if (pour !== moi) return;
     const groupes = new Map(); // une nouvelle par jour, membre et titre
     const noter = (l, quand) => {
@@ -1535,8 +1641,18 @@ async function chargerNouvelles() {
     for (const a of ajouts) noter(a, a.ajoute_le).avis = a;
     for (const a of donnes) Object.assign(noter(a, a.donne_le), { avis: a, donne: true });
     const recues = await completer([...(reactions?.values() ?? [])].flat().filter((l) => l.auteur === moi && l.membre !== moi));
+    // Beaucoup d'ajouts le même jour, comme à l'arrivée d'un membre : une seule nouvelle
+    const lots = new Map();
+    for (const [cle, g] of groupes) if (!g.donne && !g.episodes.length) {
+      const jourMembre = cle.split(",").slice(0, 2).join();
+      lots.set(jourMembre, [...(lots.get(jourMembre) ?? []), [cle, g]]);
+    }
+    for (const lot of lots.values()) if (lot.length > 3) {
+      lot.slice(1).forEach(([cle]) => groupes.delete(cle));
+      lot[0][1].lot = lot.map(([, g]) => g.o.titre);
+    }
     const vues = [...groupes.values(), ...recues.map((l) => ({ membre: l.membre, o: oeuvres.get(l.oeuvre), quand: l.fait_le, episodes: [], reaction: l }))].sort((a, b) => b.quand.localeCompare(a.quand)), rangs = new Map(); // « membre/œuvre » → place
-    for (const a of vues.length ? lire(await base.from("avis").select("membre, oeuvre, place").neq("membre", moi).not("place", "is", null).in("oeuvre", [...new Set(vues.map((n) => n.o.id))])) : []) rangs.set(`${a.membre}/${a.oeuvre}`, a.place);
+    for (const a of vues.length ? lire(await base.from("avis").select("membre, oeuvre, place").in("membre", idsAmis()).not("place", "is", null).in("oeuvre", [...new Set(vues.map((n) => n.o.id))])) : []) rangs.set(`${a.membre}/${a.oeuvre}`, a.place);
     if (pour !== moi) return;
     for (const n of vues) n.place = rangs.get(`${n.membre}/${n.o.id}`);
     nouvelles = vues;
@@ -1554,9 +1670,11 @@ async function chargerNouvelles() {
 let reactions = null; // « auteur/œuvre » → lignes ; null : pas chargées, les boutons restent cachés
 async function chargerReactions() {
   try {
+    if (!Array.isArray(membres)) await lireMembres();
+    const amies = new Set([moi, ...idsAmis()]);
     const lignes = lire(await base.from("reactions").select("membre, auteur, oeuvre, coeur, texte, fait_le").or("coeur.is.true,texte.neq.").order("fait_le", { ascending: false }).limit(1000));
     reactions = new Map();
-    for (const l of lignes) {
+    for (const l of lignes) if (amies.has(l.membre)) {
       const cle = `${l.auteur}/${l.oeuvre}`;
       reactions.set(cle, [...(reactions.get(cle) ?? []), l]);
     }
@@ -1605,7 +1723,7 @@ function demanderReponse(pseudo, titre, valeur) {
     let choix = null;
     fenetre.onclose = () => { fenetre.replaceChildren(); repondre(choix); };
     fenetre.replaceChildren(el("button", { className: "fermer", onclick: () => fenetre.close() }, "Fermer"), el("h2", { id: "question-titre" }, titre),
-      el("p", {}, `Ta réponse à ${pseudo}, visible par tous tes amis. ${valeur ? "Vide-la pour la retirer." : ""}`),
+      el("p", {}, `Ta réponse à ${pseudo}, visible par vos amis. ${valeur ? "Vide-la pour la retirer." : ""}`),
       el("form", { onsubmit: (e) => { e.preventDefault(); choix = texte.value.trim(); fenetre.close(); } }, texte, el("button", { className: "fort" }, "Envoyer")));
     fenetre.showModal();
     texte.focus();
@@ -1658,7 +1776,7 @@ async function couperNotifs() {
 function invitationNotifs() {
   if (localStorage.getItem(PLUS_TARD) || (PUSH ? Notification.permission !== "default" : !IPHONE)) return [];
   const fermer = el("button", { onclick: () => { localStorage.setItem(PLUS_TARD, "oui"); afficher(); } }, PUSH ? "Non merci" : "J'ai compris");
-  return [el("aside", { className: "invitation" }, el("p", {}, el("strong", {}, "Être prévenu ?"), PUSH ? " Le soir où un épisode ou un film de ta liste sort, et quand un ami te répond."
+  return [el("aside", { className: "invitation" }, el("p", {}, el("strong", {}, "Être prévenu ?"), PUSH ? " Le soir où un épisode ou un film de ta liste sort, quand un ami te répond, et quand on te demande en ami."
     : " Pour recevoir les sorties et les réponses de tes amis sur iPhone : dans Safari, touche Partager, puis « Sur l'écran d'accueil ». Ouvre ensuite Seenly depuis son icône."),
     el("div", { className: "choix" }, ...(PUSH ? [el("button", { className: "fort", onclick: () => tenter(activerNotifs) }, "Activer les notifications")] : []), fermer))];
 }
@@ -1667,6 +1785,7 @@ async function suivreLien(lien) {
   const id = +/^fiche-(\d+)$/.exec(lien)?.[1];
   if (id && !oeuvres.has(id)) await charger();
   if (oeuvres.has(id)) aller({ ecran: FICHE, id });
+  else if (lien === "amis") aller({ vue: AMIS });
   else if (id || lien === "avoir") aller({ vue: A_VOIR });
 }
 if (PUSH) navigator.serviceWorker.onmessage = ({ data }) => moi && !$("appli").hidden && suivreLien(data);
@@ -1685,16 +1804,16 @@ function vueNouvelles() {
     repere = lues();
     localStorage.setItem(FIL(), nouvelles[0].quand);
   }
-  return partie(el("ul", { className: "fil" }, ...nouvelles.slice(0, montrees).map(({ membre, o, quand, episodes, avis: a, donne, place, reaction }) => {
-    const ouvrirTitre = () => aller({ ecran: FICHE, id: o.id });
+  return partie(el("ul", { className: "fil" }, ...nouvelles.slice(0, montrees).map(({ membre, o, quand, episodes, avis: a, donne, place, reaction, lot }) => {
+    const ouvrirTitre = () => (lot ? ouvrirAmi(membre) : aller({ ecran: FICHE, id: o.id }));
     return el("li", { className: quand > repere ? "neuve" : "" },
       el("button", { className: "image", tabIndex: -1, "aria-hidden": "true", onclick: ouvrirTitre }, vignette(o)),
       el("div", {},
         el("p", {}, el("button", { className: "lien", onclick: () => ouvrirAmi(membre) }, pseudoDe(membre)),
-          reaction ? (reaction.texte ? " t'a répondu sur " : " t'envoie un cœur pour ") : donne ? " a donné son avis sur " : episodes.length ? " a regardé " : " a ajouté ", el("button", { className: "lien", onclick: ouvrirTitre }, o.titre)),
-        el("small", {}, [ilYA(quand), episodes.length && resumerVus(episodes, o.id), reaction ? "" : place ? `N° ${place} de ses ${o.type.toLowerCase()}` : "Pas encore classé"].filter(Boolean).join(". ")),
+          reaction ? (reaction.texte ? " t'a répondu sur " : " t'envoie un cœur pour ") : donne ? " a donné son avis sur " : episodes.length ? " a regardé " : " a ajouté ", el("button", { className: "lien", onclick: ouvrirTitre }, lot ? `${lot.length} titres` : o.titre)),
+        el("small", {}, lot ? `${ilYA(quand)}. ${lot.slice(0, 3).join(", ")}…` : [ilYA(quand), episodes.length && resumerVus(episodes, o.id), reaction ? "" : place ? `N° ${place} de ses ${o.type.toLowerCase()}` : "Pas encore classé"].filter(Boolean).join(". ")),
         ...(donne && a.note ? [el("blockquote", {}, a.note)] : donne && a.forts.length ? [el("small", {}, `Le plus plu : ${a.forts.join(", ").toLowerCase()}`)] : []),
-        ...(reaction ? (reaction.texte ? [el("blockquote", {}, reaction.texte)] : []) : vueReactions(membre, o))));
+        ...(reaction ? (reaction.texte ? [el("blockquote", {}, reaction.texte)] : []) : lot ? [] : vueReactions(membre, o))));
   })),
     ...(nouvelles.length > montrees ? [el("button", { onclick: () => {
       const n = montrees;
@@ -1901,7 +2020,7 @@ function poserResultats() {
   resultats.classList.toggle("attend", etat === "Recherche…" && !!trouves);
   resultats.replaceChildren(
     ...(etat && !trouves ? [el("p", { role: "status" }, etat)] : []),
-    ...(!texte && !etat ? [el("p", {}, "Tape un titre, en français ou dans sa langue d'origine.")] : []),
+    ...(!texte && !etat ? [el("p", {}, "Tape un titre, en français ou dans sa langue d'origine."), el("button", { onclick: () => aller({ ecran: ACCUEIL }) }, "Choisir parmi les plus connus")] : []),
     ...(trouves ? [trouves.length ? el("ul", { className: "trouves" }, ...trouves.map(vueTrouve)) : el("p", { role: "status" }, `Aucun titre pour « ${texte} ».`)] : []),
     ...(texte.length > 1 && etat !== "Recherche…" ? [vueManuel(texte)] : []));
 }
@@ -2048,6 +2167,190 @@ function demander({ titre, enSaga, films, tous, vuAvant, commencee }) {
     fenetre.showModal();
   });
 }
+// --- Accueil : toucher ce qu'on a déjà vu, puis ses préférés, puis où on en est ---
+
+const ACCUEILLI = () => `seenly-accueilli-${moi}`;
+const accueilVide = () => ({ etape: 1, type: TYPES[0], listes: new Map(), choix: new Map(), tops: new Map(), suites: new Map(), envoi: false, chargement: null });
+const accueil = accueilVide(); // listes : catégorie → titres connus ; choix : titres touchés ; tops : catégorie → préférés, dans l'ordre ; suites : œuvre → ce qui en est vu
+const cleAccueil = (c) => (c.saga ? `saga/${c.saga}` : c.tmdb);
+const sagaPrise = (c) => [...oeuvres.values()].find((o) => o.type === c.type && fiche(o.id).films && fiche(o.id).saga?.id === c.saga) ?? trouverPris(c.type, c.titre);
+const priseDe = (c) => (c.saga ? sagaPrise(c) : oeuvreDe(c));
+
+async function chargerConnus(type) {
+  const l = accueil.listes.get(type) ?? { titres: [], page: 0 };
+  if (l.enCours || l.fini) return;
+  l.enCours = true;
+  l.rate = false;
+  accueil.listes.set(type, l);
+  poserConnus();
+  try {
+    const recus = lire(await base.functions.invoke("plateformes", { body: { populaires: type, page: l.page + 1 } }));
+    l.page++;
+    l.fini = !recus.length || l.page === 20;
+    const deja = new Set(l.titres.map(cleAccueil));
+    l.titres.push(...recus.filter((c) => !deja.has(cleAccueil(c)) && !avis.has(priseDe(c)?.id) && !dansSaga(c.tmdb)));
+  } catch (e) {
+    console.error(e);
+    l.rate = true;
+  }
+  l.enCours = false;
+  poserConnus();
+}
+const grille = el("ul", { className: "affiches" }), suiteGrille = el("div", {});
+/** Une affiche qui se coche. `marque` : le texte posé dessus une fois choisie. */
+const afficheACocher = (c, choisie, marque, onclick) => el("li", {}, el("button", { "aria-pressed": choisie, onclick }, photo(c.affiche, 185), el("span", {}, c.titre.replace(/ \(saga\)$/, "")), ...(c.saga ? [el("small", {}, "Saga")] : []), el("i", { "aria-hidden": "true" }, marque)));
+function poserConnus() {
+  if (ici.ecran !== ACCUEIL || accueil.etape !== 1) return;
+  const { type, choix } = accueil, l = accueil.listes.get(type) ?? { titres: [] };
+  if (grille.dataset.type !== type || !l.titres.length) grille.replaceChildren();
+  grille.dataset.type = type;
+  grille.append(...l.titres.slice(grille.children.length).map((c) => { // les affiches déjà posées ne bougent pas
+    const cle = cleAccueil(c);
+    return afficheACocher(c, choix.has(cle), "✓", (e) => {
+      choix.has(cle) ? choix.delete(cle) : choix.set(cle, c);
+      e.currentTarget.ariaPressed = choix.has(cle);
+      poserBarre();
+    });
+  }));
+  suiteGrille.replaceChildren(l.enCours ? el("p", { role: "status" }, "Chargement…")
+    : l.rate ? el("div", { className: "choix" }, el("p", {}, "Titres pas chargés. Vérifie ta connexion."), el("button", { onclick: () => chargerConnus(type) }, "Réessayer"))
+    : l.fini ? "" : el("button", { onclick: () => chargerConnus(type) }, "Voir plus de titres"));
+}
+const barre = el("div", { className: "barre" });
+function poserBarre() {
+  const n = accueil.choix.size;
+  barre.replaceChildren(n ? el("button", { className: "fort", disabled: accueil.envoi, onclick: validerVus }, accueil.envoi ? "Enregistrement…" : `Ajouter ${n} titre${n > 1 ? "s" : ""}`)
+    : el("button", { onclick: quitterAccueil }, "Passer"));
+}
+function vueAccueil() {
+  const { etape, type } = accueil;
+  if (etape === 2) return vuePreferes();
+  if (etape === 3) return vueSuites();
+  if (!accueil.listes.has(type)) queueMicrotask(() => chargerConnus(type));
+  queueMicrotask(poserConnus);
+  poserBarre();
+  return [el("h2", {}, "Qu'as-tu déjà vu ?"), el("p", {}, "Touche tout ce que tu as vu, même en partie. Le reste se cherche plus tard, par son titre."),
+    el("div", { className: "types", role: "group", "aria-label": "Catégorie" }, ...TYPES.map((t) => el("button", { "aria-pressed": t === type, onclick: () => { accueil.type = t; afficher(); $("volet").querySelector(".types [aria-pressed=true]").focus({ preventScroll: true }); } }, t))),
+    grille, suiteGrille, barre];
+}
+async function validerVus() {
+  if (accueil.envoi) return;
+  accueil.envoi = true;
+  poserBarre();
+  const pour = moi;
+  try {
+    dire("Enregistrement…", true);
+    const ids = await ajouterPlusieurs([...accueil.choix.values()]);
+    if (pour !== moi) return;
+    localStorage.setItem(ACCUEILLI(), "oui");
+    dire("Ajouté ✓");
+    accueil.suites = new Map([...ids].filter(([, c]) => c.saga || c.tmdb.startsWith("tv/")).map(([id, c]) => [id, { c, li: el("li"), partiel: null }]));
+    accueil.tops = new Map(TYPES.filter((t) => !classes(t).length && enAttente(t).length).map((t) => [t, []]));
+    accueil.affiches = ids;
+    accueil.chargement = chargerPlateformes();
+    accueil.etape = 2;
+    if ([...accueil.tops.keys()].every((t) => enAttente(t).length < 2)) validerPreferes();
+    else if (ici.ecran === ACCUEIL) { afficher(); scrollTo(0, 0); }
+  } catch (e) {
+    console.error(e);
+    dire(ECHEC, true);
+  }
+  accueil.envoi = false;
+  if (accueil.etape === 1) poserBarre();
+}
+/** Tous d'un coup : un par un, trente titres prendraient une minute. Renvoie œuvre → titre choisi. */
+async function ajouterPlusieurs(choisis) {
+  await charger();
+  choisis = choisis.sort((a, b) => !!b.saga - !!a.saga || b.tmdb.startsWith("tv/") - a.tmdb.startsWith("tv/")); // leurs fiches servent dès l'étape d'après
+  const manquants = choisis.filter((c) => !priseDe(c)), noms = new Set();
+  const lignes = manquants.map((c) => {
+    let titre = c.titre.slice(0, 110);
+    if (trouverPris(c.type, titre) || noms.has(`${c.type}/${titre}`.toLowerCase())) titre += ` (${c.annee})`; // même nom qu'un autre
+    noms.add(`${c.type}/${titre}`.toLowerCase());
+    return { type: c.type, titre };
+  });
+  const crees = lignes.length ? lire(await base.from("oeuvres").insert(lignes).select()) : [];
+  const ids = new Map();
+  for (const o of crees) {
+    oeuvres.set(o.id, o);
+    const c = manquants[lignes.findIndex((l) => l.type === o.type && l.titre === o.titre)];
+    numeros.set(o.id, c.tmdb);
+    ids.set(o.id, c);
+  }
+  for (const c of choisis) if (!manquants.includes(c)) ids.set(priseDe(c).id, c);
+  const nouveaux = [...ids.keys()].filter((id) => !avis.has(id));
+  if (nouveaux.length) for (const a of lire(await base.from("avis").insert(nouveaux.map((oeuvre) => ({ oeuvre }))).select())) avis.set(a.oeuvre, a);
+  for (const id of nouveaux) if (envies.has(id)) await oterEnvie(oeuvres.get(id));
+  return ids;
+}
+function vuePreferes() {
+  const partie = (type, top) => {
+    const liste = el("ul", { className: "affiches" });
+    const poser = () => liste.replaceChildren(...enAttente(type).map(({ oeuvre: id }, i) => {
+      const c = accueil.affiches.get(id) ?? { titre: oeuvres.get(id).titre, affiche: fiche(id).affiche }, rang = top.indexOf(id);
+      return afficheACocher(c, rang >= 0, rang + 1, () => {
+        rang < 0 ? top.push(id) : top.splice(rang, 1);
+        poser();
+        liste.children[i].firstChild.focus({ preventScroll: true });
+      });
+    }));
+    poser();
+    return el("section", {}, el("h3", {}, type), liste);
+  };
+  barre.replaceChildren(el("button", { className: "fort", onclick: validerPreferes }, "Continuer"));
+  return [el("h2", {}, "Tes préférés ?"), el("p", {}, "Touche-les du meilleur au moins bon : ton classement commence. Tu placeras les autres quand tu veux."),
+    ...[...accueil.tops].filter(([t]) => enAttente(t).length > 1).map(([t, top]) => partie(t, top)), barre];
+}
+function validerPreferes() {
+  for (const [type, top] of accueil.tops) {
+    const file = enAttente(type);
+    if (file.length === 1) top.push(file[0].oeuvre); // seul, il est forcément premier
+    if (top.length) ranger(type, top);
+  }
+  accueil.tops = new Map();
+  aDemander = null; // les avis viendront plus tard
+  if (!suivi || !accueil.suites.size) return finirAccueil();
+  accueil.etape = 3;
+  if (ici.ecran === ACCUEIL) { afficher(); scrollTo(0, 0); }
+}
+function vueSuites() {
+  barre.replaceChildren(el("button", { className: "fort", onclick: finirAccueil }, "Terminer"));
+  queueMicrotask(poserSuites);
+  return [el("h2", {}, "Tu as tout vu ?"), el("p", {}, "Sinon, dis où tu en es : la suite t'attendra dans « À voir »."), el("ul", { className: "lignes suites" }, ...[...accueil.suites.values()].map((s) => s.li)), barre];
+}
+/** Remplit chaque ligne quand sa fiche arrive, sans toucher à celles déjà réglées. */
+function poserSuites() {
+  if (accueil.etape !== 3) return;
+  for (const [id, s] of accueil.suites) {
+    const tous = sortisDe(fiche(id)), pret = tous.length > 0;
+    if (s.pret || (s.li.firstChild && !pret)) continue;
+    s.pret = pret;
+    const o = oeuvres.get(id);
+    const poser = () => s.li.replaceChildren(photo(s.c.affiche, 92), el("strong", {}, o.titre.replace(/ \(saga\)$/, "")),
+      ...(pret ? [el("div", { className: "choix" }, ...[["Tout vu", null], ["Pas tout", choixDernier(o.titre, tous, fiche(id).films)]].map(([nom, partiel]) =>
+        el("button", { "aria-pressed": !partiel === !s.partiel, "aria-label": `${nom} : ${o.titre}`, onclick: () => { s.partiel = partiel; poser(); s.li.querySelector("[aria-pressed=true]").focus({ preventScroll: true }); } }, nom))),
+        ...(s.partiel ? [el("div", { className: "dernier" }, el("small", {}, `Le dernier ${fiche(id).films ? "film" : "épisode"} que tu as vu`), el("div", { className: "choix" }, ...s.partiel.champs))] : [])] : [el("small", {}, "Chargement…")]));
+    poser();
+  }
+}
+async function finirAccueil() {
+  const { suites, chargement, affiches } = accueil, pour = moi, n = affiches.size, type = oeuvres.get(affiches.keys().next().value).type;
+  Object.assign(accueil, accueilVide());
+  aller({ vue: CLASSEMENT, type });
+  dire(`${n} titre${n > 1 ? "s" : ""} dans ta liste ✓`);
+  if (!suivi) return;
+  await chargement; // les fiches disent combien d'épisodes sont sortis
+  if (pour !== moi) return;
+  for (const [id, { partiel }] of suites) {
+    const vuJusque = partiel ? partiel.vusJusque() : sortisDe(fiche(id));
+    if (vuJusque.length) cocher(oeuvres.get(id), vuJusque, true, null);
+  }
+}
+function quitterAccueil() {
+  localStorage.setItem(ACCUEILLI(), "oui");
+  aller({ vue: CLASSEMENT });
+}
+
 /** Le titre quitte le catalogue si je l'ai ajouté et que personne ne s'en sert : sinon la base refuse, et c'est voulu. */
 async function quitterCatalogue(o) {
   if (o.ajoute_par !== moi) return;
@@ -2169,6 +2472,7 @@ $("verification").onsubmit = async (evenement) => {
   else if (error.code === "otp_expired") info("Code faux ou expiré. Vérifie-le ou demandes-en un nouveau.");
   else info("Vérification impossible. Vérifie ta connexion et réessaie.");
 };
+$("connus").onclick = () => { accueil.type = ici.type; aller({ ecran: ACCUEIL }); };
 $("bienvenue").onsubmit = async (evenement) => {
   evenement.preventDefault();
   const { error } = await base.from("membres").insert({ pseudo: $("pseudo").value.trim() });
@@ -2189,6 +2493,7 @@ addEventListener("click", (e) => $("compte").contains(e.target) || ($("compte").
 
 async function ouvrir() {
   await Promise.all([charger(), lirePlateformes()]);
+  if (!avis.size && !envies.size && !localStorage.getItem(ACCUEILLI())) ici.ecran = ACCUEIL;
   history.replaceState({ ...ici }, "");
   info("");
   $("entree").hidden = true;
@@ -2200,8 +2505,9 @@ async function ouvrir() {
   await lever(1, "#appli h1", "#toile .legende > *, #onglets, #chercher, #attente, #vide, #classement .oeuvre:nth-child(-n+9), #vues button");
   chargerPlateformes();
   chargerNouvelles();
+  chargerInvitation();
   lireNotifs();
-  if (/^#(fiche-\d+|avoir)$/.test(location.hash)) {
+  if (/^#(fiche-\d+|avoir|amis)$/.test(location.hash)) {
     const lien = location.hash.slice(1);
     history.replaceState(history.state, "", location.pathname);
     suivreLien(lien);
@@ -2219,7 +2525,7 @@ async function mettreAJour() {
     const nouvelle = versionDe(await (await fetch(location.pathname, { cache: "reload" })).text());
     if (!nouvelle || nouvelle === versionDe(document.documentElement.outerHTML) || sessionStorage.getItem("seenly-version") === nouvelle) return;
     await travaux;
-    if (document.querySelector("dialog[open]") || ici.ecran === AVIS || document.activeElement?.matches("input, textarea, select") || cochesEnCours || envoiEnCours || aRanger.size) return; // rien ne doit se perdre : au prochain retour
+    if (document.querySelector("dialog[open]") || [AVIS, ACCUEIL].includes(ici.ecran) || document.activeElement?.matches("input, textarea, select") || cochesEnCours || envoiEnCours || aRanger.size) return; // rien ne doit se perdre : au prochain retour
     sessionStorage.setItem("seenly-version", nouvelle); // un seul essai par version : jamais en boucle
     location.reload();
   } catch {} // hors ligne : au prochain retour
@@ -2247,6 +2553,8 @@ async function entrer(id) {
   suivi = false;
   brouillons.clear();
   aRanger.clear();
+  Object.assign(accueil, accueilVide());
+  motInvitation = null;
   conseils.clear();
   trios.clear();
   invites.clear();
@@ -2256,6 +2564,8 @@ async function entrer(id) {
   saisieTitre.value = "";
   premiers = null;
   membres = null;
+  tous = [];
+  liens = [];
   amis = [];
   ecartees.clear();
   epuisees.clear();

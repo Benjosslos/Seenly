@@ -221,6 +221,31 @@ test("recherche : rangée par catégorie, sans les personnes, membres seulement"
   assert.equal(appels.length, 3);
 });
 
+test("accueil : titres connus par catégorie, une affiche par saga, gardés pour le suivant", async (t) => {
+  const appels = reseau(t, {
+    "https://base/rest/v1/membres": [{ id: "x" }],
+    "https://api.themoviedb.org/3/discover/movie": { results: [
+      { id: 1, title: "Harry 1", genre_ids: [14], poster_path: "/1.jpg", release_date: "2001-01-01", vote_count: 90 },
+      { id: 2, title: "Harry 2", genre_ids: [14], poster_path: "/2.jpg", release_date: "2002-01-01", vote_count: 80 },
+      { id: 3, title: "Seul", genre_ids: [14], poster_path: "/3.jpg", release_date: "2003-01-01", vote_count: 95 },
+      { id: 4, title: "Suite pas sortie", genre_ids: [14], poster_path: "/4.jpg", release_date: "2004-01-01", vote_count: 70 },
+      { id: 695721, title: "Ballade", genre_ids: [14], poster_path: "/5.jpg", release_date: "2023-01-01", vote_count: 60 },
+    ] },
+    "https://api.themoviedb.org/3/movie/1?": { belongs_to_collection: { id: 9, name: "Harry - Saga", poster_path: "/s.jpg" } },
+    "https://api.themoviedb.org/3/movie/2?": { belongs_to_collection: { id: 9, name: "Harry - Saga", poster_path: "/s.jpg" } },
+    "https://api.themoviedb.org/3/movie/3?": { belongs_to_collection: null },
+    "https://api.themoviedb.org/3/movie/4?": { belongs_to_collection: { id: 8, name: "Autre - Saga" } },
+    "https://api.themoviedb.org/3/collection/9": { parts: [{ release_date: "2001-01-01" }, { release_date: "2002-01-01" }] },
+    "https://api.themoviedb.org/3/collection/8": { parts: [{ release_date: "2004-01-01" }, { release_date: dans(90).slice(0, 10) }] },
+  });
+  const recus = await (await demander({ populaires: "Films" })).json();
+  assert.deepEqual(recus.map((r) => [r.tmdb, r.titre, r.affiche, r.saga]), [["movie/3", "Seul", "/3.jpg", undefined], ["movie/1", "Harry (saga)", "/s.jpg", 9], ["movie/4", "Suite pas sortie", "/4.jpg", undefined]]);
+  const n = appels.length;
+  await demander({ populaires: "Films" });
+  assert.equal(appels.length, n + 1); // le contrôle du membre, sans rappeler TMDB
+  for (const corps of [{ populaires: "constructor" }, { populaires: "Films", page: 0 }, { populaires: "Films", page: "1" }, { populaires: "Films", page: 21 }]) assert.equal((await demander(corps)).status, 400);
+});
+
 test("fiche seule, et numéro choisi dans la recherche plutôt que le premier titre du même nom", async (t) => {
   const appels = reseau(t, {
     "https://base/rest/v1/membres": [], "https://base/rest/v1/plateformes": {},
