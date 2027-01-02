@@ -27,6 +27,36 @@ function dire(texte, reste = false, bouton) {
   clearTimeout(minuterie);
   if (!reste) minuterie = setTimeout(() => ($("etat").textContent = ""), bouton ? 7000 : 2500);
 }
+/** Eido passe la tête au-dessus du message, le temps d'un mot. Le lecteur d'écran lit son mot aussi. */
+const bulle = el("div", { id: "bulle", role: "status", hidden: true });
+document.body.append(bulle);
+let departEido;
+async function montrerEido(humeur, mot, ms = 3200) {
+  clearTimeout(departEido);
+  const fantome = eido(humeur);
+  await Promise.all([...fantome.children].map((x) => x.decode())).catch(() => {}); // il arrive avec la bonne tête
+  clearTimeout(departEido);
+  bulle.replaceChildren(el("p", {}, mot), fantome);
+  bulle.hidden = false;
+  if (!calme.matches) bulle.animate([{ opacity: 0, translate: "0 5rem" }, { opacity: 1, translate: "0 -.5rem", offset: 0.7 }, { opacity: 1, translate: "0 0" }], { duration: 480, easing: "ease-out" });
+  departEido = setTimeout(async () => {
+    if (!calme.matches) await bulle.animate([{ opacity: 1, translate: "0 0" }, { opacity: 0, translate: "0 5rem" }], { duration: 260, easing: "ease-in" }).finished;
+    bulle.hidden = true;
+  }, ms);
+}
+const PALIERS = [10, 25, 50, 75, 100, 150, 200, 300, 400, 500, 750, 1000];
+const MOTS = ["Miam, un de plus !", "Bon choix !", "Je fais de la place sur le canapé.", "Ça mérite un pop-corn !"];
+let dernierMot = 0;
+/** Après un ajout : fier à chaque palier, content sinon, mais pas plus d'une fois par minute. `avant` : nombre de titres juste avant. */
+function feter(avant) {
+  const palier = PALIERS.findLast((n) => avant < n && avis.size >= n);
+  if (palier) return montrerEido("fier", `${palier} titres ! Eido est fier de toi.`, 5000);
+  if (ici.vue === DECOUVRIR && !ici.ecran || Date.now() - dernierMot < 60000) return;
+  dernierMot = Date.now();
+  montrerEido("joie", MOTS[Math.floor(Math.random() * MOTS.length)]);
+}
+/** Écran vide : Eido dort, et le texte dit quoi faire. */
+const endormi = (...corps) => el("div", { className: "sieste" }, eido("dodo"), ...corps);
 const ECHEC = "Pas enregistré. Vérifie ta connexion et réessaie.";
 const lire = ({ data, error }) => {
   if (error) throw error;
@@ -37,7 +67,7 @@ const refusEntree = new URLSearchParams(location.hash.slice(1)).get("error_code"
 const INVITE = "seenly-invitation"; // retenu le temps d'aller chez Google, dont on revient sans le mot dans l'adresse
 if (new URLSearchParams(location.search).get("invitation")) sessionStorage.setItem(INVITE, new URLSearchParams(location.search).get("invitation"));
 const INVITATION = sessionStorage.getItem(INVITE); // mot secret, vérifié par invitation.sql
-/** « Rester connecté » : la connexion est gardée sur l'appareil. Sinon, elle s'oublie quand on ferme Seenly. */
+/** « Rester connecté » : la connexion est gardée sur l'appareil. Sinon, elle s'oublie quand on ferme Eidorys. */
 const RESTER = "seenly-rester";
 const coffre = {
   getItem: (cle) => sessionStorage.getItem(cle) ?? localStorage.getItem(cle),
@@ -1471,9 +1501,9 @@ function vueAVoir() {
   return [
     el("h2", {}, "À voir"), ...invitationNotifs(),
     tickets.length ? el("ul", { className: "tickets" }, ...tickets.map(ticket))
-      : el("p", {}, perdues.length ? "Dis où tu en es dans une série : l'épisode suivant s'affichera ici."
+      : (sorties.length || perdues.length || nouvelles.length ? (x) => x : endormi)(el("p", {}, perdues.length ? "Dis où tu en es dans une série : l'épisode suivant s'affichera ici."
         : nouvelles.length || enCours.length ? "Aucun épisode en attente. Commence une série, ou reviens à la prochaine sortie."
-        : "Aucune série en cours. Garde une série dans « Pourquoi pas », ou coche un épisode sur sa fiche."),
+        : "Aucune série en cours. Garde une série dans « Pourquoi pas », ou coche un épisode sur sa fiche.")),
     ...(finies.length ? [partie("Finies, à classer", el("ul", { className: "lignes" }, ...finies.map((o) => el("li", {}, titreSimple(o, "Tu as tout vu."),
       el("button", { className: "fort", "aria-label": `Classer ${o.titre}`, onclick: () => tenter(async () => { await ajouterTitre(o.type, o.titre); aller({ vue: CLASSEMENT, type: o.type }); return "Choisis maintenant sa place."; }) }, "Classer")))))] : []),
     ...(perdues.length ? [partie("Où en es-tu ?", el("p", { className: "petit" }, "Choisis le dernier épisode que tu as vu. Ceux d'avant seront cochés aussi."), el("ul", { className: "lignes" }, ...perdues.slice(0, toutesPerdues ? undefined : 3).map(situer)),
@@ -1662,10 +1692,10 @@ let aPlusieurs = false; // « Quoi regarder » : solo, ou avec des amis
 const invites = new Set(); // membres assis à côté de moi ; toujours vide en solo
 const trios = new Map(); // catégorie et invités → { liste, debut, cherche, rate }
 const cleTrio = (type) => [type, ...[...invites].sort()].join();
-let motInvitation = null; // donné par amis.sql au créateur de Seenly seulement
+let motInvitation = null; // donné par amis.sql au créateur d'Eidorys seulement
 function boutonInviter() {
   if (!motInvitation) return [];
-  const url = `${location.origin}${location.pathname}?invitation=${motInvitation}`, text = "Rejoins-moi sur Seenly : on y partage les films et séries qu'on a vus.";
+  const url = `${location.origin}${location.pathname}?invitation=${motInvitation}`, text = "Rejoins-moi sur Eidorys : on y partage les films et séries qu'on a vus.";
   const envoyerLien = async () => {
     try {
       if (navigator.share) return await navigator.share({ text: local(text), url });
@@ -1702,7 +1732,7 @@ function vueMesAmis() {
   const partie = (titre, gens, ligne) => (gens.length ? [el("section", {}, el("h3", {}, titre), el("ul", { className: "lignes" }, ...gens.map(ligne)))] : []);
   return [el("h2", {}, "Mes amis"), el("div", { className: "mes-amis" },
     ...partie("Demandes reçues", recues(), demandeRecue),
-    el("section", {}, el("h3", {}, "Ajouter un ami"), el("label", { htmlFor: "champ-ami" }, "Cherche son pseudo sur Seenly. Vous serez amis dès que ta demande sera acceptée."), champAmi, trouvesAmis),
+    el("section", {}, el("h3", {}, "Ajouter un ami"), el("label", { htmlFor: "champ-ami" }, "Cherche son pseudo sur Eidorys. Vous serez amis dès que ta demande sera acceptée."), champAmi, trouvesAmis),
     ...partie("Demandes envoyées", envoyees(), (m) => personne(m, "Pas encore de réponse", ["Annuler", () => oterLien(m, "Demande annulée.")])),
     ...partie(`Amis (${membres.length})`, membres, (m) => personne(m, nomDe(m.id), ["Retirer", () => (confirm(local(`Retirer ${m.pseudo} de tes amis ?`)) ? oterLien(m, `${m.pseudo} n'est plus dans tes amis.`) : "")])))];
 }
@@ -1936,7 +1966,7 @@ function vueAmis() {
   };
   return [el("h2", {}, "Amis"), ...boutonsAmis(), ...invitationNotifs(),
     ...(typeof membres === "string" ? [el("p", {}, membres)] : !membres ? [el("p", {}, "Chargement…")]
-      : !membres.length ? [el("p", {}, "Tu n'as pas encore d'amis ici. Leurs listes et leurs nouvelles s'afficheront sur cette page.")]
+      : !membres.length ? [endormi(el("p", {}, "Tu n'as pas encore d'amis ici. Leurs listes et leurs nouvelles s'afficheront sur cette page."))]
       : [el("div", { className: "salon" }, el("section", {}, el("h3", {}, "Mes amis"), el("ul", { className: "membres" }, ...membres.map(carte))), vueNouvelles())])];
 }
 let nouvelles = null; // ce que les autres ont regardé, ajouté ou commenté, du plus récent au plus ancien ; `rate` : pas chargé
@@ -2071,7 +2101,7 @@ async function activerNotifs() {
   caseNotifs.checked = false;
   if (accord !== "granted") {
     afficher();
-    return accord === "denied" ? "Notifications bloquées. Autorise-les pour Seenly dans les réglages de ton navigateur ou du téléphone." : "Notifications pas activées.";
+    return accord === "denied" ? "Notifications bloquées. Autorise-les pour Eidorys dans les réglages de ton navigateur ou du téléphone." : "Notifications pas activées.";
   }
   await navigator.serviceWorker.register("sw.js");
   const { pushManager } = await navigator.serviceWorker.ready;
@@ -2102,7 +2132,7 @@ function invitationNotifs() {
   if (localStorage.getItem(PLUS_TARD) || (PUSH ? Notification.permission !== "default" : !IPHONE)) return [];
   const fermer = el("button", { onclick: () => { localStorage.setItem(PLUS_TARD, "oui"); afficher(); } }, PUSH ? "Non merci" : "J'ai compris");
   return [el("aside", { className: "invitation" }, el("p", {}, el("strong", {}, "Être prévenu ?"), PUSH ? " Le soir où un épisode ou un film de ta liste sort, quand un ami te répond, et quand on te demande en ami."
-    : " Pour recevoir les sorties et les réponses de tes amis sur iPhone : dans Safari, touche Partager, puis « Sur l'écran d'accueil ». Ouvre ensuite Seenly depuis son icône."),
+    : " Pour recevoir les sorties et les réponses de tes amis sur iPhone : dans Safari, touche Partager, puis « Sur l'écran d'accueil ». Ouvre ensuite Eidorys depuis son icône."),
     el("div", { className: "choix" }, ...(PUSH ? [el("button", { className: "fort", onclick: () => tenter(activerNotifs) }, "Activer les notifications")] : []), fermer))];
 }
 /** Page désignée par une notification : « fiche-12 » ou « avoir ». */
@@ -2124,7 +2154,7 @@ function vueNouvelles() {
   const partie = (...contenu) => el("section", {}, el("h3", {}, "Quoi de neuf ?"), ...contenu);
   if (!nouvelles) return partie(el("p", {}, "Chargement…"));
   if (nouvelles.rate) return partie(el("p", {}, "Nouvelles pas chargées. Vérifie ta connexion."), el("button", { onclick: chargerNouvelles }, "Réessayer"));
-  if (!nouvelles.length) return partie(el("p", {}, "Rien pour l'instant. Ce que tes amis regardent, ajoutent ou commentent s'affichera ici."));
+  if (!nouvelles.length) return partie(endormi(el("p", {}, "Rien pour l'instant. Ce que tes amis regardent, ajoutent ou commentent s'affichera ici.")));
   if (duNeuf()) {
     repere = lues();
     localStorage.setItem(FIL(), nouvelles[0].quand);
@@ -2281,7 +2311,7 @@ function projeterProfil() {
 }
 function vueProfil() {
   const ajouterVus = el("button", { className: "fort", onclick: () => aller({ ecran: ACCUEIL }) }, "Ajouter des titres déjà vus");
-  if (!avis.size) return [el("p", {}, "Tes chiffres s'afficheront ici dès que tu auras ajouté des titres."), ajouterVus, el("div", { className: "choix" }, el("button", { onclick: ouvrirRecherche }, "Chercher un titre"))];
+  if (!avis.size) return [ajouterVus, el("div", { className: "choix" }, el("button", { onclick: ouvrirRecherche }, "Chercher un titre")), endormi(el("p", {}, "Tes chiffres s'afficheront ici dès que tu auras ajouté des titres."))];
   const s = statistiques();
   const partie = (titre, ...contenu) => el("section", {}, el("h3", {}, titre), ...contenu);
   const barres = (lignes) => el("ul", { className: "barres" }, ...lignes.map(([nom, n]) => {
@@ -2291,8 +2321,10 @@ function vueProfil() {
   }));
   const gens = (liste, nom) => liste.length ? [partie(nom, el("ul", { className: "personnes", tabIndex: 0, "aria-label": nom }, ...liste.map((p) => el("li", { title: [...p.titres].join(", ") },
     p.photo ? photo(p.photo, 185) : el("span", { className: "sans-image", "aria-hidden": "true" }, p.nom[0]), el("strong", {}, p.nom), el("small", {}, pluriel(p.titres.size, "titre"))))))] : [];
+  const palier = PALIERS.find((n) => n > avis.size), reste = palier - avis.size;
   return [
     ajouterVus,
+    ...(palier ? [el("div", { className: "palier" }, eido(), el("div", {}, el("p", {}, `Prochain trophée d'Eido à ${palier} titres. Plus que ${reste} !`), el("progress", { max: palier, value: avis.size, ariaLabel: "Titres dans ta liste" })))] : []),
     ...(s.films + s.series ? [el("div", { className: "temps" }, el("p", {}, el("strong", {}, dureeTotale(s.films + s.series)), " devant l'écran, environ"),
       el("p", { className: "petit" }, [s.films && `Films : ${dureeTotale(s.films)}`, s.series && `Épisodes : ${dureeTotale(s.series)}`].filter(Boolean).join(". ") + "."),
       ...(s.sansEpisode ? [el("p", { className: "petit" }, `Sans compter ${s.sansEpisode > 1 ? `${s.sansEpisode} séries dont tu n'as pas coché les épisodes. ` : "une série dont tu n'as pas coché les épisodes. "}`, el("button", { className: "lien", onclick: () => aller({ vue: A_VOIR }) }, "Les cocher"))] : []))] : []),
@@ -2351,7 +2383,7 @@ function poserResultats() {
   resultats.replaceChildren(
     ...(etat && !trouves ? [el("p", { role: "status" }, etat)] : []),
     ...(!texte && !etat ? [el("p", {}, "Tape un titre, en français ou dans sa langue d'origine."), el("button", { onclick: () => aller({ ecran: ACCUEIL }) }, "Choisir parmi les plus connus")] : []),
-    ...(trouves ? [trouves.length ? el("ul", { className: "trouves" }, ...trouves.map(vueTrouve)) : el("p", { role: "status" }, `Aucun titre pour « ${texte} ».`)] : []),
+    ...(trouves ? [trouves.length ? el("ul", { className: "trouves" }, ...trouves.map(vueTrouve)) : endormi(el("p", { role: "status" }, `Aucun titre pour « ${texte} ».`))] : []),
     ...(texte.length > 1 && etat !== "Recherche…" ? [vueManuel(texte)] : []));
 }
 /** Film déjà coché dans une saga de ma liste. */
@@ -2407,6 +2439,7 @@ async function ajouterTitre(type, titre, c) {
 }
 async function ajouterOeuvre(o) {
   avis.set(o.id, lire(await base.from("avis").insert({ oeuvre: o.id }).select().single()));
+  feter(avis.size - 1);
   if (envies.has(o.id)) await oterEnvie(o);
   afficher();
   chargerPlateformes();
@@ -2914,6 +2947,7 @@ async function finirAccueil() {
   Object.assign(accueil, accueilVide());
   aller({ vue: CLASSEMENT, type });
   dire(`${n} titre${n > 1 ? "s" : ""} dans ta liste ✓`);
+  feter(avis.size - n);
   if (!suivi) return;
   await chargement; // les fiches disent combien d'épisodes sont sortis
   if (pour !== moi) return;
@@ -3035,6 +3069,7 @@ async function envoyerAvis(id, { etape, ...b }, bouton) {
   const reponses = { ...b, note: b.note.trim(), ou_en: b.ou_en.trim() };
   await tenter(async () => {
     lire(await base.from("avis").update(reponses).eq("membre", moi).eq("oeuvre", id).select().single());
+    if (reponses.forts.some((x) => /[ée]motion|tristesse|larmes/i.test(x)) && !avis.get(id).forts.some((x) => /[ée]motion|tristesse|larmes/i.test(x))) montrerEido("larmes", "Snif… Quelqu'un a un mouchoir ?", 4500);
     Object.assign(avis.get(id), reponses);
     brouillons.delete(id);
     aDemander = null;
@@ -3212,7 +3247,7 @@ $("bienvenue").onsubmit = async (evenement) => {
     bouton.disabled = false;
   }
 };
-/** Mettre Seenly sur l'écran d'accueil : en un geste quand le navigateur le propose, sinon pas à pas. */
+/** Mettre Eidorys sur l'écran d'accueil : en un geste quand le navigateur le propose, sinon pas à pas. */
 const INSTALLEE = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 let installation; // la proposition du navigateur (Chrome, Edge, Samsung), quand il en fait une
 addEventListener("beforeinstallprompt", (e) => {
@@ -3226,23 +3261,23 @@ const VALIDER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 13 5 5 
 const LIEN = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18"/></svg>';
 function tutoInstaller() {
   const [appareil, etapes] = IPHONE ? ["Sur iPhone et iPad", [
-    [LIEN, "Ouvre Seenly dans Safari", "Pas depuis Messages, Instagram ou une autre appli."],
+    [LIEN, "Ouvre Eidorys dans Safari", "Pas depuis Messages, Instagram ou une autre appli."],
     [PARTAGER, "Touche Partager", "Le carré avec une flèche vers le haut. S'il n'est pas visible, touche d'abord les trois points."],
     [AJOUTER, "Choisis « Sur l'écran d'accueil »", "Fais défiler la liste si besoin."],
-    [VALIDER, "Touche Ajouter", "Ouvre ensuite Seenly depuis son icône."],
+    [VALIDER, "Touche Ajouter", "Ouvre ensuite Eidorys depuis son icône."],
   ]] : /Android/.test(navigator.userAgent) ? ["Sur Android", [
-    [LIEN, "Ouvre Seenly dans Chrome", "Pas depuis Messages, Instagram ou une autre appli."],
+    [LIEN, "Ouvre Eidorys dans Chrome", "Pas depuis Messages, Instagram ou une autre appli."],
     [TROIS_POINTS, "Touche les trois points", "En haut à droite de Chrome."],
     [AJOUTER, "Choisis « Ajouter à l'écran d'accueil »", "Sur certains téléphones : « Installer l'application »."],
-    [VALIDER, "Touche Installer", "Ouvre ensuite Seenly depuis son icône."],
+    [VALIDER, "Touche Installer", "Ouvre ensuite Eidorys depuis son icône."],
   ]] : ["Sur ordinateur", [
-    [LIEN, "Ouvre Seenly dans Chrome ou Edge", "Certains navigateurs ne savent pas installer un site."],
+    [LIEN, "Ouvre Eidorys dans Chrome ou Edge", "Certains navigateurs ne savent pas installer un site."],
     [AJOUTER, "Clique sur l'icône d'installation", "À droite dans la barre d'adresse."],
-    [VALIDER, "Clique sur Installer", "Seenly s'ouvre alors dans sa propre fenêtre."],
+    [VALIDER, "Clique sur Installer", "Eidorys s'ouvre alors dans sa propre fenêtre."],
   ]];
   const fenetre = $("question");
   fenetre.onclose = () => fenetre.replaceChildren();
-  fenetre.replaceChildren(el("button", { className: "fermer", onclick: () => fenetre.close() }, "Fermer"), el("h2", { id: "question-titre" }, "Seenly sur ton écran"),
+  fenetre.replaceChildren(el("button", { className: "fermer", onclick: () => fenetre.close() }, "Fermer"), el("h2", { id: "question-titre" }, "Eidorys sur ton écran"),
     el("p", {}, `${appareil}, en ${etapes.length} étapes.`),
     el("ol", { className: "tuto" }, ...etapes.map(([dessin, titre, detail]) => el("li", {}, el("i", { innerHTML: dessin }), el("span", {}, el("strong", {}, titre), el("small", {}, detail))))));
   fenetre.showModal();
@@ -3271,7 +3306,7 @@ $("mes-infos").onclick = () => {
     return [c, el("label", {}, texte, c)];
   };
   const [cp, lp] = champ("Prénom", { value: prenom, autocomplete: "given-name" }), [cn, ln] = champ("Nom", { value: nom, autocomplete: "family-name" });
-  const [cq, lq] = champ("Pseudo, affiché partout sur Seenly", { value: monPseudo, maxLength: 30, autocomplete: "nickname" });
+  const [cq, lq] = champ("Pseudo, affiché partout sur Eidorys", { value: monPseudo, maxLength: 30, autocomplete: "nickname" });
   const [cm, lm] = champ("Nouveau mot de passe, si tu veux en changer", { type: "password", required: false, minLength: 8, maxLength: 72, autocomplete: "new-password" });
   const etat = el("p", { role: "status" });
   fenetre.onclose = () => fenetre.replaceChildren();

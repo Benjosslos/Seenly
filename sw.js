@@ -1,4 +1,4 @@
-// Reçoit les notifications, même quand Seenly est fermé. Ne garde rien en mémoire : l'appli vient toujours du réseau.
+// Reçoit les notifications, même quand Eidorys est fermé. Ne garde rien en mémoire : l'appli vient toujours du réseau.
 importScripts("anglais.js"); // `anglais`, pour ceux qui ont choisi cette langue
 addEventListener("install", () => skipWaiting());
 addEventListener("push", (e) => {

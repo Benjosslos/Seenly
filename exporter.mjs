@@ -1,4 +1,4 @@
-// Recopie Seenly dans le vault Obsidian : classement, réponses, nouveaux titres, programme.
+// Recopie Eidorys dans le vault Obsidian : classement, réponses, nouveaux titres, programme.
 // Usage : node exporter.mjs [dossier du vault]. La première fois, un code de connexion arrive par e-mail.
 // Seul ce qui a changé dans l'appli depuis le dernier export (export.json) est réécrit. Les fichiers modifiés sont d'abord copiés à côté du vault.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -142,7 +142,7 @@ export function programmer(note, titres) {
   };
   const quands = [...new Set(titres.map((t) => t.quand))].sort((a, b) => [COMMENCES, PLUS_TARD].indexOf(a) - [COMMENCES, PLUS_TARD].indexOf(b) || a.localeCompare(b));
   return [
-    tete.replace(/^(# .*?) \(.*\)$/m, "$1").replace(/^Un titre déjà vu dans la liste \?.*$/m, "Ce programme se modifie dans Seenly. Cette note est mise à jour par l'export."),
+    tete.replace(/^(# .*?) \(.*\)$/m, "$1").replace(/^Un titre déjà vu dans la liste \?.*$/m, "Ce programme se modifie dans Eidorys. Cette note est mise à jour par l'export."),
     ...quands.map((q) => `${entete(q)}\n${titres.filter((t) => t.quand === q).map(ligne).join("\n")}\n\n`),
     ...parties.filter((p) => !aNous(p)),
   ].join("");
@@ -240,7 +240,7 @@ async function connecter() {
   let session = existsSync(SESSION) && (await auth("token?grant_type=refresh_token", { refresh_token: JSON.parse(readFileSync(SESSION, "utf8")).refresh_token }));
   if (!session) {
     const saisie = createInterface({ input: process.stdin, output: process.stdout });
-    const email = (await saisie.question("Ton adresse e-mail Seenly : ")).trim();
+    const email = (await saisie.question("Ton adresse e-mail Eidorys : ")).trim();
     if (!(await auth("otp", { email, create_user: false }))) throw new Error("Code pas envoyé. Vérifie l'adresse, ou attends une minute.");
     const token = (await saisie.question("Le code reçu par e-mail : ")).replace(/\D/g, "");
     saisie.close();

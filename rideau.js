@@ -1,7 +1,7 @@
 // Le rideau de la salle, dessiné par la carte graphique. Fermé au lancement, il s'ouvre quand l'appli est prête.
 const rideau = (() => {
   const tissu = document.getElementById("rideau");
-  const nom = document.getElementById("enseigne"); // « Seenly » projeté sur le rideau
+  const nom = document.getElementById("enseigne"), fantome = document.getElementById("mascotte"); // « Eidorys » projeté sur le rideau
   const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
   const gl = matchMedia("(prefers-reduced-motion:reduce)").matches ? null : tissu.getContext("webgl", { antialias: false });
 
@@ -35,7 +35,7 @@ const rideau = (() => {
       // La lumière du film éclaire le bord : un velours rouge ne renvoie presque que du rouge.
       c += (dot(film, vec3(.4)) * vec3(.8, .07, .09) * jour + film * vec3(.3, .16, .17) * reflet) * exp(-u * large * 4.) * ouvert;
       c += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) * .022;
-      c = mix(vec3(.0902, .0392, .0549), c, lampe); // éteint : le noir de l'écran de lancement
+      c = mix(vec3(.1098, .0235, .1255), c, lampe); // éteint : le noir de l'écran de lancement
 
       float px = 1.5 / vue.x, plein = smoothstep(-px, px, x - bord + px * 2.);
       float ombre = .6 * exp(-(bord - x) * 11.) * ouvert;
@@ -95,16 +95,17 @@ const rideau = (() => {
   const DOUX = "cubic-bezier(.2,.75,.2,1)";
   let pret; // le nom est net : le rideau peut s'ouvrir
   function projeterNom() {
-    nom.hidden = false;
-    nom.getAnimations().forEach((x) => x.cancel());
+    nom.hidden = fantome.hidden = false;
+    for (const x of [...nom.getAnimations(), ...fantome.getAnimations()]) x.cancel();
     if (!place) return;
     const flou = { opacity: 0, filter: "blur(16px)", transform: "scale(1.22)" };
+    fantome.animate([{ opacity: 0, transform: "translateY(3rem) scale(.9)" }, { opacity: 1, transform: "none" }], { duration: 900, easing: DOUX, fill: "both" });
     return nom.animate([flou, { opacity: 1, filter: "blur(0px)", transform: "none" }], { duration: 1000, easing: DOUX, fill: "both" }).finished;
   }
   if (place) boucle = requestAnimationFrame(dessiner);
-  nom.style.opacity = 0; // pas de nom dans une police de secours
-  pret = Promise.race([document.fonts.load('1em "League Gothic"'), attendre(1500)]).catch(() => {}).then(() => {
-    nom.style.opacity = "";
+  nom.style.opacity = fantome.style.opacity = 0; // le logo arrive entier
+  pret = Promise.race([Promise.all([document.fonts.load('1em "League Gothic"'), ...[...fantome.querySelectorAll("img")].map((x) => x.decode())]), attendre(1500)]).catch(() => {}).then(() => {
+    nom.style.opacity = fantome.style.opacity = "";
     allume = performance.now();
     return projeterNom();
   });
@@ -118,7 +119,7 @@ const rideau = (() => {
       await tirer(0, 700);
       pret = projeterNom();
     },
-    /** `titre` : le « Seenly » de la page, que le nom projeté rejoint. `couleur` : « rgb(…) » du film. */
+    /** `titre` : le « Eidorys » de la page, que le nom projeté rejoint. `couleur` : « rgb(…) » du film. */
     async ouvrir(cible, titre, couleur) {
       film = (couleur.match(/\d+/g) ?? [0, 0, 0]).map((x) => (x / 255) * 1.2);
       const [a, b, style] = [nom.getBoundingClientRect(), titre.getBoundingClientRect(), getComputedStyle(titre)];
@@ -126,10 +127,15 @@ const rideau = (() => {
       const la = `translate(${b.left - a.left}px,${b.top + b.height / 2 - a.top - a.height / 2}px) scale(${taille})`;
       titre.style.visibility = "hidden";
       const vol = place && nom.animate([{ transform: "none" }, { color: getComputedStyle(nom).color, offset: 0.36 }, { color: style.color, offset: 0.62 }, { transform: la, color: style.color }], { duration: 1150, easing: "cubic-bezier(.65,0,.2,1)", fill: "both" });
+      // Eido rejoint sa place sur la page, ou s'éclipse avec le rideau.
+      const siege = titre.parentElement.querySelector(":scope > [data-eido]"), c = fantome.getBoundingClientRect(), d = siege?.getBoundingClientRect();
+      if (siege) siege.style.visibility = "hidden";
+      if (place) fantome.animate([{ transform: "none", opacity: 1 }, siege ? { transform: `translate(${d.left - c.left}px,${d.bottom - c.bottom}px) scale(${d.width / c.width})`, opacity: 1 } : { transform: "translateY(4rem) scale(.8)", opacity: 0 }], { duration: siege ? 1150 : 600, easing: siege ? "cubic-bezier(.65,0,.2,1)" : "ease-in", fill: "both" });
       const fin = tirer(cible, 1700);
       await vol?.finished;
       titre.style.visibility = "";
-      nom.hidden = true;
+      if (siege) siege.style.visibility = "";
+      nom.hidden = fantome.hidden = true;
       await fin;
     },
   };

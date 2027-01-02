@@ -3,29 +3,33 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Seenly</title>
+<title>Eidorys</title>
 <meta name="description" content="Classe tes films, séries, animés et films d'animation, et vois ce que tes amis en ont pensé.">
-<meta name="theme-color" content="#170a0e">
+<meta name="theme-color" content="#1c0620">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icone-192.png">
-<link rel="apple-touch-icon" href="icone-192.png">
+<link rel="icon" href="eido.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icone-192.png?v=28">
+<link rel="preload" as="image" href="eido.svg">
 <link rel="preload" as="font" type="font/woff2" href="https://cdn.jsdelivr.net/npm/@fontsource/league-gothic@6.0.1/files/league-gothic-latin-400-normal.woff2" crossorigin>
 <!-- ?v= : à augmenter à chaque mise en ligne, sinon le navigateur garde l'ancienne version un moment. -->
-<link rel="stylesheet" href="style.css?v=27">
-<script defer src="rideau.js?v=27"></script>
+<link rel="stylesheet" href="style.css?v=28">
+<script defer src="eido.js?v=28"></script>
+<script defer src="rideau.js?v=28"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js" integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.7/Sortable.min.js" integrity="sha384-DgmC6Xe2bSN2WjTDXzWYbUbxyhNP+NNkGDR/g78pCXV7E7rcVTGxVg0uIVCUUcBc" crossorigin="anonymous"></script>
-<script>try { if (localStorage.getItem("seenly-langue") === "en") document.write('<script defer src="anglais.js?v=27"><\/script>'); } catch {} // avant app.js</script>
-<script defer src="app.js?v=27"></script>
+<script>try { if (localStorage.getItem("seenly-langue") === "en") document.write('<script defer src="anglais.js?v=28"><\/script>'); } catch {} // avant app.js</script>
+<script defer src="app.js?v=28"></script>
 </head>
 <body>
 
 <canvas id="rideau" class="ferme" aria-hidden="true"></canvas>
-<p id="enseigne" aria-hidden="true">Seenly</p>
+<div id="mascotte" data-eido></div>
+<p id="enseigne" class="marque" aria-hidden="true">Eidorys</p>
 
 <div id="entree">
   <main class="ecran">
-    <h1>Seenly</h1>
+    <div class="accueillant" data-eido></div>
+    <h1 class="marque">Eidorys</h1>
     <section id="choix-langue" hidden>
       <h2 lang="fr">Choisis ta langue</h2>
       <p lang="en">Choose your language</p>
@@ -87,7 +91,7 @@
   <section id="toile" aria-label="Titre projeté"></section>
   <main tabindex="-1">
     <header>
-      <h1>Seenly</h1>
+      <h1 class="marque">Eidorys</h1>
       <button id="retour" hidden>Retour</button>
       <button id="loupe" aria-label="Rechercher un titre"></button>
       <details id="compte">
@@ -115,7 +119,7 @@
         <p>Glisse le titre dans ton classement par la poignée, ou choisis sa place.</p>
         <ul id="file"></ul>
       </section>
-      <div id="vide" hidden><p>Rien ici pour l'instant.</p><button id="connus" class="fort">Choisir ce que j'ai déjà vu</button></div>
+      <div id="vide" hidden><div data-eido="dodo"></div><p>Rien ici pour l'instant.</p><button id="connus" class="fort">Choisir ce que j'ai déjà vu</button></div>
       <ol id="classement"></ol>
     </div>
   </main>
